@@ -1,0 +1,27 @@
+# Fertige Firmware für den Web-Flasher und die .bin-Datei im Release.
+# Wer den Sensery selbst über den ESPHome Builder installiert, nimmt sensery.yaml.
+#
+# Diese Datei ist für alle Geräte gleich und enthält deshalb keine eigenen
+# Schlüssel. Unterschiede zu sensery.yaml:
+# - Name mit den letzten Stellen der MAC-Adresse, z. B. sensery-a1b2c3
+# - Den Schlüssel für Home Assistant vergibt Home Assistant beim Hinzufügen,
+#   jedes Gerät bekommt einen eigenen.
+# - Keine Updates per WLAN (OTA), denn dafür bräuchte es einen festen Schlüssel.
+#   Updates kommen per USB über den Web-Flasher, Einstellungen bleiben erhalten.
+substitutions:
+  version: "0.0.0"  # setzt der Release-Ablauf
+
+packages:
+  sensery: !include sensery.yaml
+
+esphome:
+  name_add_mac_suffix: true
+  project:
+    name: "mikehr03.sensery"
+    version: ${version}
+
+api:
+  encryption:
+    key: !remove
+
+ota: !remove

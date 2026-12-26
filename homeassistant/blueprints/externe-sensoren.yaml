@@ -1,0 +1,134 @@
+blueprint:
+  name: "Sensery: Externe Sensoren"
+  description: >-
+    Schickt frei gewählte Sensoren aus Home Assistant an den Sensery.
+    Alle Sensoren sind optional. Was fehlt oder ausfällt, ersetzt der Sensery
+    nach spätestens 5 Minuten durch seine eigenen Messwerte. Ob interne oder externe
+    Werte gelten, stellst du am Gerät ein ("Temperaturquelle",
+    "Feuchtequelle", "LED Präsenzquelle").
+  domain: automation
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    geraetename:
+      name: Gerätename
+      description: >-
+        Der Wert "geraetename" ganz oben in der ESPHome-Konfiguration,
+        zum Beispiel sensery-wohnzimmer. Bei der fertigen Firmware gehört die
+        Endung dazu, zum Beispiel sensery-a1b2c3.
+      selector:
+        text:
+    temperatur:
+      name: Temperatur
+      description: Bei mehreren Sensoren gilt der Mittelwert.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: sensor
+              device_class: temperature
+    feuchte:
+      name: Luftfeuchtigkeit
+      description: >-
+        Bei mehreren Sensoren gilt der Mittelwert. Am besten dieselben Geräte
+        wie bei der Temperatur.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: sensor
+              device_class: humidity
+    luftdruck:
+      name: Luftdruck
+      description: >-
+        Macht den CO₂-Wert genauer. Der Sensor muss den Druck vor Ort messen,
+        nicht den auf Meereshöhe umgerechneten Wert einer Wettervorhersage.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: sensor
+              device_class:
+                - atmospheric_pressure
+                - pressure
+    praesenz:
+      name: Präsenz
+      description: Bei mehreren Meldern reicht es, wenn einer jemanden erkennt.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - occupancy
+                - presence
+                - motion
+            - domain: input_boolean
+
+mode: queued
+max: 10
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input temperatur
+    to:
+  - trigger: state
+    entity_id: !input feuchte
+    to:
+  - trigger: state
+    entity_id: !input luftdruck
+    to:
+  - trigger: state
+    entity_id: !input praesenz
+    to:
+  # Hält die Werte im Gerät gültig, auch wenn sich nichts ändert.
+  - trigger: time_pattern
+    minutes: "/1"
+
+variables:
+  geraet: !input geraetename
+  temperatur_sensoren: !input temperatur
+  feuchte_sensoren: !input feuchte
+  luftdruck_sensoren: !input luftdruck
+  praesenz_melder: !input praesenz
+  aktion: "esphome.{{ geraet | trim | lower | replace('-', '_') }}_externe_werte"
+
+actions:
+  - action: "{{ aktion }}"
+    # Gerät gerade nicht erreichbar: beim nächsten Durchlauf wieder versuchen.
+    continue_on_error: true
+    data:
+      temperatur: >-
+        {% set ns = namespace(werte=[]) %}
+        {% for sensor in temperatur_sensoren if is_number(states(sensor)) %}
+          {% set wert = states(sensor) | float %}
+          {% if state_attr(sensor, 'unit_of_measurement') == '°F' %}
+            {% set wert = (wert - 32) / 1.8 %}
+          {% endif %}
+          {% set ns.werte = ns.werte + [wert] %}
+        {% endfor %}
+        {{ ns.werte | average | round(2) if ns.werte else '' }}
+      feuchte: >-
+        {% set ns = namespace(werte=[]) %}
+        {% for sensor in feuchte_sensoren if is_number(states(sensor)) %}
+          {% set ns.werte = ns.werte + [states(sensor) | float] %}
+        {% endfor %}
+        {{ ns.werte | average | round(2) if ns.werte else '' }}
+      luftdruck: >-
+        {% set faktoren = {'hPa': 1, 'mbar': 1, 'kPa': 10, 'Pa': 0.01, 'inHg': 33.8639, 'mmHg': 1.33322, 'psi': 68.9476} %}
+        {% set ns = namespace(werte=[]) %}
+        {% for sensor in luftdruck_sensoren if is_number(states(sensor)) %}
+          {% set faktor = faktoren.get(state_attr(sensor, 'unit_of_measurement'), 0) %}
+          {% if faktor > 0 %}
+            {% set ns.werte = ns.werte + [states(sensor) | float * faktor] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.werte | average | round(1) if ns.werte else '' }}
+      praesenz: >-
+        {% set zustaende = praesenz_melder | map('states') | list %}
+        {{ 'an' if 'on' in zustaende else ('aus' if 'off' in zustaende else '') }}

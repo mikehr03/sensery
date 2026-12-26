@@ -1,0 +1,2972 @@
+# Sensery
+# Gegliedert in Pakete (Basis, Luft, Radar, LED, Diagnose).
+# Die Pakete stehen in dieser Datei, damit der HA-Builder alles an einer Stelle hat.
+
+# Nur dieser Block muss an die eigene Umgebung angepasst werden (dazu die
+# Secrets). Externe Sensoren stehen nicht hier, sie werden in Home Assistant
+# über den Blueprint "Externe Sensoren" ausgewählt.
+substitutions:
+  geraetename: sensery  # auch die Adresse der Weboberfläche: http://sensery.local/
+  anzeigename: Sensery  # z. B. "Sensery Wohnzimmer"
+  # Hotspot für die Einrichtung. Er öffnet sich ohne eingetragenes WLAN sofort,
+  # sonst nach 90 Sekunden ohne Verbindung.
+  hotspot_name: "Sensery"
+  hotspot_passwort: "sensery-start"  # öffentlich bekannt, mindestens 8 Zeichen
+  hoehe: 100m  # Höhe des Standorts über dem Meer, gilt ohne externen Luftdrucksensor
+  zeitzone: Europe/Berlin
+  # Werkspasswort der Weboberfläche (Benutzer admin). Es ist öffentlich bekannt,
+  # deshalb nach der Einrichtung mit "Web-Passwort" ändern.
+  web_werkspasswort: "YkjnfFsrDsDP6DgHAnu5"
+
+esphome:
+  name: ${geraetename}
+  friendly_name: ${anzeigename}
+  includes:
+    - <esp_wifi.h>  # für den Schalter "Bluetooth-Proxy"
+  comment: "CO2, VOC, NOx, Klima, Helligkeit, LD2450-Zonen und lokale LED-Ampel"
+
+  on_boot:
+    # Eigenes Web-Passwort setzen, bevor das WLAN startet.
+    - priority: 700
+      then:
+        - script.execute: web_passwort_anwenden
+    # Vor web_server (Priorität 249) anmelden, damit "/" hier landet.
+    - priority: 300
+      then:
+        - lambda: |-
+            // Eigene Seiten der Weboberfläche, die von ESPHome ist nicht enthalten.
+            // SEITE: Oberfläche, liest über /events und schreibt über die normalen
+            // ESPHome-Adressen. EINRICHTUNG: geführte Einrichtung, nur im Hotspot.
+            // Nicht hier bearbeiten: Quelle ist firmware/web/ im Repo, eingebaut
+            // mit firmware/web/einbauen.py.
+            static const char SEITE[] = R"seite(<!doctype html>
+            <html lang="de">
+            <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+            <meta name="theme-color" content="#0d1113">
+            <title>Sensery</title>
+            <style>
+            :root{--a:#36e2c4;--ink:#fff;--sub:rgba(255,255,255,.68);--line:rgba(255,255,255,.14);--card:rgba(255,255,255,.065);--ok:#8fe3a6;--warn:#ffc27a;--bad:#ff8a80;--verlauf:linear-gradient(100deg,#22c5cf,#4ff0b8)}
+            *{box-sizing:border-box}
+            html{color-scheme:dark;background:#0d1113}
+            body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.4 "Hanken Grotesk",Inter,Roboto,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+            [hidden]{display:none!important}
+            .hinten{position:fixed;inset:0;z-index:-1;overflow:hidden;background:radial-gradient(640px 520px at 6% 4%,rgba(45,216,193,.30),transparent),radial-gradient(1000px 560px at 100% -8%,rgba(29,127,122,.55),transparent),#0d1113}
+            .hinten svg{position:absolute;inset:0;width:100%;height:100%}
+            .rahmen{max-width:1320px;margin:auto;padding:22px 18px 170px}
+            .kopf{display:flex;align-items:center;gap:12px;margin-bottom:46px}
+            .kopf a{display:flex;align-items:center;gap:12px}
+            .kopf .zeichen{width:42px;height:42px;border-radius:11px;box-shadow:0 0 26px rgba(45,216,193,.45);display:block}
+            .kopf .wort{height:27px;display:block;overflow:visible}
+            .netz{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--sub);text-align:right}
+            .punkt{width:8px;height:8px;border-radius:50%;background:var(--a);box-shadow:0 0 0 4px rgba(54,226,196,.25);flex:none}
+            .weg .punkt{background:var(--bad);box-shadow:0 0 0 4px rgba(255,138,128,.25)}
+            .weg{color:var(--bad)}
+            .seite{display:grid;gap:26px}
+            .auge{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--sub)}
+            h1{font-size:40px;line-height:1.05;letter-spacing:-.035em;font-weight:700;margin:12px 0 14px}
+            h2{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--sub);margin:0 0 9px 4px}
+            h3{font-size:16px;margin:0;font-weight:650;letter-spacing:-.01em}
+            p{margin:0}
+            .lage{display:flex;align-items:center;gap:10px;font-weight:600;margin-bottom:18px}
+            .lage span{color:var(--sub);font-weight:400}
+            .kacheln{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+            .karte,.kachel{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+            .kachel{padding:14px;min-height:128px;display:flex;flex-direction:column}
+            .kachel .oben{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:auto;padding-bottom:12px;gap:6px}
+            .kachel .oben b{font-size:11px;letter-spacing:.12em;text-transform:uppercase;text-align:right;color:var(--sub)}
+            .gross{font-size:29px;font-weight:650;letter-spacing:-.03em;line-height:1.1;font-variant-numeric:tabular-nums}
+            .gross small,.wert small{font-size:13px;font-weight:400;letter-spacing:0;color:var(--sub);margin-left:3px}
+            .kachel .name{font-weight:600;font-size:14px}
+            .kachel .info{font-size:12.5px;color:var(--sub)}
+            .t-warn{border-color:var(--warn)}.t-bad{border-color:var(--bad)}
+            .c-ok{color:var(--ok)!important}.c-warn{color:var(--warn)!important}.c-bad{color:var(--bad)!important}
+            .i{width:22px;height:22px;fill:currentColor;flex:none;display:block}
+            .karte{padding:16px;margin-bottom:22px}
+            .karte:last-child{margin-bottom:0}
+            .haupt section{margin-bottom:22px}
+            .haupt section>.karte{margin-bottom:9px}
+            .skalen{display:grid;gap:20px}
+            .skala .zeile{display:flex;justify-content:space-between;align-items:baseline}
+            .wert{font-size:20px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+            .leiste{position:relative;height:6px;border-radius:3px;background:rgba(255,255,255,.14);margin:10px 0 7px}
+            .leiste i{position:absolute;top:0;bottom:0;border-radius:3px;background:rgba(143,224,168,.55)}
+            .leiste u{position:absolute;top:-4px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#fff;border:2px solid #17211f;transition:left .6s}
+            .leiste u.c-warn{background:var(--warn)}.leiste u.c-bad{background:var(--bad)}
+            .klein{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--sub)}
+            .daten{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:16px}
+            .daten .wert{font-size:17px}
+            .daten div div{font-size:12.5px;color:var(--sub)}
+            .chips{display:flex;flex-wrap:wrap;gap:7px}
+            .chips button{height:36px;padding:0 14px;border-radius:99px;font-size:13px}
+            button,select,input{font:inherit;color:inherit}
+            button{border:0;border-radius:12px;background:rgba(255,255,255,.12);font-weight:600;cursor:pointer;min-height:36px;padding:0 16px}
+            button:hover{background:rgba(255,255,255,.18)}
+            button[aria-pressed=true],button.voll{background:var(--verlauf);color:#0b1f1d}
+            button:disabled{opacity:.45;cursor:default}
+            button.rot{color:var(--bad)}
+            :focus-visible{outline:2px solid var(--a);outline-offset:2px}
+            .reihe{display:grid;grid-template-columns:1fr auto;gap:6px 18px;align-items:center;padding:14px 0;border-top:1px solid var(--line);position:relative}
+            .reihe:first-child,.reihe.erste{border-top:0;padding-top:2px}
+            .reihe:last-child{padding-bottom:2px}
+            .reihe .name{font-weight:600}
+            .reihe .info{font-size:13px;color:var(--sub);max-width:54ch}
+            .reihe .vorher{font-size:12.5px;color:var(--a);font-weight:600}
+            .reihe.neu::before{content:"";position:absolute;left:-17px;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:var(--a)}
+            .reihe.breit{grid-template-columns:1fr}
+            .schalter{appearance:none;-webkit-appearance:none;width:52px;height:30px;border-radius:99px;background:rgba(255,255,255,.18);position:relative;margin:0;cursor:pointer;transition:background .15s}
+            .schalter::after{content:"";position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .15s}
+            .schalter:checked{background:var(--verlauf)}
+            .schalter:checked::after{left:26px;background:#0b1f1d}
+            .schritt{display:flex;align-items:center;background:rgba(255,255,255,.09);border-radius:12px;height:42px}
+            .schritt button{width:40px;padding:0;height:42px;background:none;font-size:20px;font-weight:400}
+            .schritt input{width:62px;border:0;background:none;text-align:right;font-weight:650;font-size:16px;padding:0;height:42px;font-variant-numeric:tabular-nums}
+            .schritt span{font-size:13px;color:var(--sub);padding-left:4px;min-width:26px}
+            .regler{display:flex;align-items:center;gap:16px}
+            .regler input{flex:1;accent-color:var(--a);height:30px;min-width:0;margin:0}
+            .regler output{min-width:62px;text-align:right}
+            select,.feld{height:42px;border-radius:12px;border:1px solid transparent;background-color:rgba(255,255,255,.09);padding:0 12px;max-width:100%}
+            select option{background:#1b2426;color:#fff}
+            .feld{width:100%;border-color:var(--line)}
+            input[type=color]{width:64px;height:42px;padding:4px;border:0;border-radius:12px;background:rgba(255,255,255,.09);cursor:pointer}
+            .nav{position:fixed;z-index:5;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));display:flex;gap:2px;padding:6px;border-radius:24px;background:rgba(40,54,55,.82);border:1px solid var(--line);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);box-shadow:0 10px 34px rgba(0,0,0,.45);width:min(480px,calc(100% - 20px))}
+            .nav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px 6px;border-radius:18px;font-size:11.5px;font-weight:600;color:var(--sub);text-decoration:none;position:relative}
+            .nav a[aria-current]{background:rgba(54,226,196,.16);color:var(--a)}
+            .nav a.neu::after{content:"";position:absolute;top:7px;left:calc(50% + 11px);width:8px;height:8px;border-radius:50%;background:var(--a)}
+            .sichern{position:fixed;z-index:6;left:50%;transform:translateX(-50%);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 74px);width:min(480px,calc(100% - 20px));display:flex;align-items:center;gap:8px;padding:9px 9px 9px 18px;border-radius:20px;background:#1d2b2b;border:1px solid rgba(54,226,196,.55);box-shadow:0 10px 34px rgba(0,0,0,.5)}
+            .sichern div{flex:1;font-weight:600;font-size:14px;line-height:1.25}
+            .sichern button{height:42px}
+            .warnung{display:flex;gap:12px;align-items:center;border-color:var(--warn)}
+            .warnung .i{color:var(--warn)}
+            .wuerfel{width:min(100%,280px);margin:0 auto;display:block;overflow:visible}
+            .radar{display:block;width:100%;max-height:min(60vh,520px);touch-action:pan-y;border-radius:12px}
+            .radar.malen{touch-action:none;cursor:crosshair}
+            .radar text{fill:rgba(255,255,255,.7);font-size:190px}
+            .graph{position:relative;margin-top:14px}
+            .graph svg{display:block;width:100%;height:230px;overflow:visible}
+            .graph text{fill:rgba(255,255,255,.6);font-size:11.5px}
+            .graph .leer{display:grid;place-items:center;height:230px;color:var(--sub);text-align:center}
+            .tipp{position:absolute;top:-6px;transform:translateX(-50%);background:#1d2b2b;border:1px solid var(--line);border-radius:9px;padding:4px 9px;font-size:12.5px;white-space:nowrap;pointer-events:none}
+            .liste{display:grid;gap:11px}
+            .liste div{display:flex;justify-content:space-between;gap:20px}
+            .liste span{color:var(--sub);flex:none}
+            .liste b{font-weight:600;text-align:right;overflow-wrap:anywhere}
+            summary{cursor:pointer;font-weight:600}
+            details[open] summary{margin-bottom:14px}
+            pre{margin:0;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;color:rgba(255,255,255,.8)}
+            dialog{border:1px solid var(--line);border-radius:20px;background:#17211f;color:#fff;max-width:400px;padding:22px}
+            dialog::backdrop{background:rgba(0,0,0,.6)}
+            dialog p{color:var(--sub);margin:8px 0 20px}
+            .knoepfe{display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap}
+            .knoepfe button{height:42px}
+            .hinweis{font-size:13px;color:var(--sub);margin-top:12px}
+            .hinweis a{color:var(--a)}
+            @media(min-width:960px){.rahmen{padding:28px 30px 170px}.seite{grid-template-columns:378px 1fr;gap:34px}h1{font-size:46px}.skalen{grid-template-columns:1fr 1fr;gap:26px 32px}}
+            @media(max-width:959px){.hinten svg{top:-8px}}
+            .sprache{min-height:32px;padding:0 10px;font-size:12.5px;border-radius:99px;flex:none}
+            @media(max-width:400px){.kopf .wort{height:21px}}
+            @media(max-width:520px){.netz span{display:none}.kachel{min-height:120px}.reihe{column-gap:12px}.sichern{padding-left:14px}.sichern button{padding:0 13px}}
+            @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+            </style>
+            </head>
+            <body>
+            <div class="hinten"><svg fill="none" stroke="#2dd8c1" aria-hidden="true"><g stroke-opacity=".22" stroke-width="1.5"><path d="M0 88H3000M14 88V3000"/></g><g stroke="#36e2c4" stroke-opacity=".8" stroke-width="4" stroke-linecap="round"><path d="M460 88h16M14 330v14"/></g></svg></div>
+            <div class="rahmen">
+            <header class="kopf">
+            <a href="#luft" aria-label="Sensery, zur Startseite">
+            <svg class="zeichen" viewBox="0 0 512 512"><defs><linearGradient id="t" x1="0" y1=".2" x2="1" y2=".8"><stop stop-color="#22c5cf"/><stop offset="1" stop-color="#4ff0b8"/></linearGradient></defs><rect width="512" height="512" fill="url(#t)"/><g transform="translate(256 270) scale(1.72)"><path fill="#0b1f1d" transform="rotate(14)" d="M60-80A100 100 0 1 1-60-80A82 82 0 1 0 60-80Z"/><path fill="none" stroke="#0b1f1d" stroke-width="21" stroke-linecap="round" d="M-43-35c16-24 27-24 43-9s27 15 43-9M-43 11c16-24 27-24 43-9s27 15 43-9"/></g></svg>
+            <svg class="wort" viewBox="6 -109 896 112" aria-hidden="true"><defs><linearGradient id="w"><stop stop-color="#22c5cf"/><stop offset="1" stop-color="#4ff0b8"/></linearGradient></defs><path fill="#f2f5f5" d="M65 2Q54 2 44 0Q33-2 25-6Q17-10 12-16Q7-22 7-31Q7-31 7-32Q7-33 8-34H43Q43-33 43-32Q43-32 43-32Q43-27 46-25Q49-22 54-21Q60-20 66-20Q71-20 76-20Q82-21 85-23Q89-25 89-29Q89-33 84-35Q79-37 71-39Q63-40 53-41Q45-43 37-45Q30-47 24-50Q18-54 14-60Q10-65 10-74Q10-83 15-90Q19-96 27-100Q35-104 45-106Q55-108 67-108Q78-108 87-106Q97-104 104-101Q112-97 116-91Q121-86 121-78Q121-77 121-76Q121-75 121-75H86V-76Q86-79 83-82Q80-84 76-85Q72-86 66-86Q64-86 60-86Q57-85 53-85Q50-84 48-82Q45-81 45-78Q45-74 49-73Q53-71 60-70Q66-69 74-68Q83-66 92-65Q101-63 108-60Q115-56 120-50Q124-44 124-34Q124-23 120-16Q115-9 107-5Q99-1 89 1Q78 2 65 2ZM202 2Q182 2 167-3Q153-9 145-22Q137-34 137-53Q137-71 145-84Q153-96 167-102Q181-108 201-108Q221-108 235-102Q249-96 256-84Q264-72 264-54V-46H173Q174-37 177-32Q180-26 187-23Q193-21 202-21Q208-21 212-22Q217-23 220-25Q224-27 226-30Q228-33 228-37H264Q264-28 259-21Q255-13 247-8Q238-3 227 0Q216 2 202 2ZM173-65H227Q227-70 225-73Q223-77 220-79Q217-82 212-83Q207-85 202-85Q193-85 187-82Q181-80 178-75Q174-71 173-65ZM282 0V-105H311L313-89H315Q320-96 326-100Q333-104 340-106Q348-108 356-108Q370-108 379-103Q388-99 393-89Q398-80 398-66V0H363V-61Q363-66 361-70Q360-74 357-76Q355-79 351-80Q347-81 342-81Q335-81 330-78Q324-75 321-70Q317-65 317-58V0ZM473 2Q462 2 451 0Q441-2 433-6Q424-10 420-16Q415-22 415-31Q415-31 415-32Q415-33 415-34H450Q450-33 450-32Q450-32 450-32Q450-27 453-25Q457-22 462-21Q467-20 473-20Q478-20 484-20Q489-21 493-23Q497-25 497-29Q497-33 492-35Q487-37 479-39Q470-40 461-41Q452-43 445-45Q437-47 431-50Q425-54 421-60Q418-65 418-74Q418-83 422-90Q426-96 434-100Q442-104 452-106Q463-108 474-108Q485-108 495-106Q504-104 512-101Q519-97 524-91Q528-86 528-78Q528-77 528-76Q528-75 528-75H493V-76Q493-79 490-82Q488-84 483-85Q479-86 474-86Q471-86 468-86Q464-85 461-85Q457-84 455-82Q453-81 453-78Q453-74 457-73Q461-71 467-70Q474-69 482-68Q490-66 499-65Q508-63 515-60Q523-56 527-50Q532-44 532-34Q532-23 527-16Q523-9 515-5Q507-1 496 1Q485 2 473 2Z"/><path fill="url(#w)" d="M610 2Q590 2 575-3Q560-9 552-22Q544-34 544-53Q544-71 552-84Q560-96 574-102Q589-108 608-108Q628-108 642-102Q656-96 664-84Q671-72 671-54V-46H581Q581-37 584-32Q588-26 594-23Q601-21 610-21Q615-21 620-22Q624-23 628-25Q631-27 633-30Q635-33 635-37H671Q671-28 667-21Q662-13 654-8Q646-3 635 0Q623 2 610 2ZM581-65H634Q634-70 632-73Q631-77 627-79Q624-82 619-83Q615-85 609-85Q601-85 595-82Q589-80 585-75Q582-71 581-65ZM689 0V-105H718L721-88H722Q725-94 729-99Q734-103 739-106Q745-108 752-108Q756-108 759-107Q762-107 765-106V-77H750Q744-77 739-75Q734-73 731-69Q728-65 726-60Q725-55 725-49V0ZM802 40Q795 40 789 39Q784 38 780 37V16H796Q803 16 808 14Q812 11 815 8Q817 4 819 0L772-105H810L828-58Q830-55 831-50Q833-45 835-40Q836-35 838-31H839Q840-33 841-36Q842-40 843-44Q845-48 846-51Q847-55 848-58L865-105H901L860-7Q855 3 851 12Q846 20 839 27Q833 33 824 37Q814 40 802 40Z"/></svg>
+            </a>
+            <div class="netz weg"><span data-fest></span><i class="punkt"></i></div>
+            <button type="button" class="sprache"></button>
+            </header>
+            <main></main>
+            </div>
+            <div class="sichern" hidden role="status"><div></div><button data-tu="verwerfen">Verwerfen</button><button class="voll" data-tu="speichern">Speichern</button></div>
+            <nav class="nav"></nav>
+            <dialog><h3></h3><p></p><form method="dialog" class="knoepfe"><button value="">Abbrechen</button><button value="ja" class="voll"></button></form></dialog>
+            <script>
+            "use strict";
+            const EN={
+            'Luft':'Air','Präsenz':'Presence','Ampel':'Light','Abgleich':'Calibration','System':'System','Sensery, zur Startseite':'Sensery, go to start page',
+            'Verwerfen':'Discard','Speichern':'Save','Abbrechen':'Cancel','Gespeichert':'Saved','Wird gespeichert …':'Saving …','1 Änderung':'1 change','Keine Verbindung':'No connection','wird neu gesendet':'will be sent again','Weniger':'Less','Mehr':'More',
+            'Sehr gut':'Very good','Gut':'Good','Mittel':'Fair','Erhöht':'Elevated','Schlecht':'Poor','Sehr schlecht':'Very poor','Keine Messdaten':'No data',
+            'Trocken':'Dry','Etwas trocken':'Slightly dry','Etwas feucht':'Slightly humid','Zu feucht':'Too humid','Kühl':'Cool','Warm':'Warm',
+            'Raumluft':'Room air','Warte auf Messwerte':'Waiting for readings','Bitte lüften':'Please open a window','Zeit zum Lüften':'Time to ventilate','gut bis 1000 ppm':'good up to 1000 ppm','Luftqualität':'Air quality','100 % ist am besten':'100 % is best','Temperatur':'Temperature','Raumsensor':'Room sensor','Feuchte':'Humidity','VOC-Index':'VOC index','NOx-Index':'NOx index','100 ist üblich':'100 is typical','1 ist üblich':'1 is typical',
+            'Der CO₂-Wert liegt über 1000 ppm.':'CO₂ is above 1000 ppm.','Einordnung':'Rating','gut bis 1000':'good up to 1000','ideal 40 bis 60':'ideal 40 to 60','ideal 19 bis 23':'ideal 19 to 23',
+            'Verlauf seit dem Öffnen':'History since opening','Der Verlauf beginnt mit dem Öffnen der Seite.':'The history starts when you open this page.','Ältere Werte findest du in Home Assistant.':'You can find older values in Home Assistant.',
+            'Weitere Werte':'More values','Taupunkt':'Dew point','Wasser in der Luft':'Water in the air','Helligkeit':'Brightness','Eigene Temperatur':'Own temperature','Eigene Feuchte':'Own humidity',
+            'Jemand ist da':'Someone is here','Niemand da':'Nobody here','in Bewegung':'moving','Belegt':'Occupied','Frei':'Free','Ja':'Yes','Nein':'No','Anwesenheit':'Occupancy','laut Radar':'from radar','laut Home Assistant':'from Home Assistant','Radar oder Home Assistant':'radar or Home Assistant','Erkannt':'Detected','Keine':'None','Personen':'People','vom Radar gezählt':'counted by radar','Bewegung':'Motion','In Bewegung':'Moving','Ruhig':'Still','Sitzen oder liegen':'Sitting or lying',
+            'Live-Radar':'Live radar','Das Gerät steht unten in der Mitte. Wähle eine Zone, um sie zu zeichnen.':'The device is at the bottom centre. Choose a zone to draw it.','Zieh im Radar ein Rechteck auf. Aktiv wird es erst mit "Speichern".':'Drag a rectangle on the radar. It only takes effect after "Save".',
+            'Zonen':'Zones','Zonen verwenden':'Use zones','Im Modus "Nur in Zonen" ohne gezeichnete Zone wird niemand erkannt.':'In "Only inside zones" mode, nobody is detected unless you draw a zone.','Aus':'Off','Nur in Zonen':'Only inside zones','Zonen ausblenden':'Ignore zones',
+            'Mehrere Personen erkennen':'Detect several people','Aus: Das Radar verfolgt nur eine Person.':'Off: the radar tracks one person only.','Nachlaufzeit':'Hold time','So lange gilt der Raum nach der letzten Erkennung noch als belegt.':'How long the room stays occupied after the last detection.',
+            'Automatik':'Automatic','Der Ring zeigt die Luftqualität. Aus: Farbe und Helligkeit selbst wählen.':'The ring shows the air quality. Off: choose colour and brightness yourself.','Helligkeit am Tag':'Brightness by day','Helligkeit in der Nacht':'Brightness at night','Gilt im Nachtfenster, solange das Zimmer noch hell ist.':'Applies during night hours while the room is still lit.','Fehlersignale':'Error signals','Kurzes Blinken, wenn ein Sensor oder das WLAN ausfällt.':'Brief flashes when a sensor or the Wi-Fi fails.',
+            'Nacht':'Night','Nachtmodus':'Night mode','Im Dunkeln bleibt der Ring nachts aus. Nur sehr schlechte Luft zeigt er schwach rot.':'In the dark, the ring stays off at night. Only very poor air shows as dim red.','Nacht beginnt':'Night starts','Nacht endet':'Night ends','Uhr':'h','Dunkel ab':'Dark below','Unter dieser Helligkeit gilt das Zimmer als dunkel.':'Below this brightness the room counts as dark.',
+            'Nur leuchten, wenn jemand da ist':'Only light up when someone is here','Wer erkennt die Anwesenheit?':'What detects occupancy?','Beides':'Both','Noch leuchten nach dem Verlassen':'Stay lit after leaving',
+            'Ring ist aus':'Ring is off','von Hand':'manual','neue Farbe als Vorschau':'previewing new colour','Grün: gute Luft. Orange: bald lüften. Rot: jetzt lüften. Blau: keine Messwerte.':'Green: good air. Orange: ventilate soon. Red: ventilate now. Blue: no readings.','Von Hand':'Manual','Ring leuchtet':'Ring is on','Farbe':'Colour','Effekt':'Effect','Kein Effekt':'No effect','Pulsieren':'Pulse','Zufällig':'Random','Regenbogen':'Rainbow','Farbwechsel':'Colour change','Sensery, Ring leuchtet':'Sensery, ring is on','Sensery, Ring aus':'Sensery, ring is off',
+            'Quellen':'Sources','Raumtemperatur kommt von':'Room temperature comes from','Raumfeuchte kommt von':'Room humidity comes from','Den externen Sensor wählst du in Home Assistant aus.':'You choose the external sensor in Home Assistant.','VOC in die Luftqualität einrechnen':'Include VOC in the air quality','Aus: VOC wird nur angezeigt.':'Off: VOC is only displayed.',
+            'Mit einem Thermometer abgleichen':'Calibrate with a thermometer','Temperatur am Thermometer':'Temperature on the thermometer','Direkt neben dem Sensery messen. Gilt nach dem Speichern 10 Minuten.':'Measure right next to the Sensery. Valid for 10 minutes after saving.','Feuchte am Thermometer':'Humidity on the thermometer','Korrektur von Hand':'Manual correction','Gleicht die Eigenwärme des Geräts aus.':'Compensates for the heat of the device itself.','Zusätzlich bei leuchtendem Ring':'Extra while the ring is lit','Bei voller Ringleistung, sonst anteilig.':'At full ring power, proportionally less otherwise.','Helligkeit, Faktor':'Brightness, factor','1 bedeutet keine Korrektur.':'1 means no correction.',
+            'Abgleich starten':'Start calibration','Temperatur und Feuchte abgleichen':'Calibrate temperature and humidity','CO₂ an Frischluft abgleichen':'Calibrate CO₂ in fresh air','Speichere zuerst deine Änderungen.':'Save your changes first.','Warte auf Werte':'Waiting for values','Raum':'Room','Raumtemperatur':'Room temperature','Raumfeuchte':'Room humidity','gilt für die Luftqualität':'used for the air quality','Eigene':'Own','im Sensery, korrigiert':'in the Sensery, corrected',
+            'Funk':'Radio','Bluetooth-Proxy':'Bluetooth proxy','Leitet Bluetooth-Geräte in der Nähe an Home Assistant weiter.':'Forwards nearby Bluetooth devices to Home Assistant.','Bluetooth des Radars':'Radar Bluetooth','Wird nur für die Hersteller-App gebraucht, sonst aus lassen.':'Only needed for the manufacturer app, otherwise leave it off.',
+            'Gerät':'Device','Status':'Status','Sensoren':'Sensors','WLAN':'Wi-Fi','IP-Adresse':'IP address','Warte auf Daten':'Waiting for data','Alles in Ordnung':'All good','Sensor prüfen':'Check sensor','Hinweis vorhanden':'Notice','Störung':'Fault','Fehler':'Error','alle liefern Werte':'all delivering values','Schwach':'Weak','Läuft':'Running','Laufzeit':'Uptime','seit dem letzten Start':'since the last start','Tage':'days','Std':'h','Min':'min','Speicher':'Memory','Arbeitsspeicher':'RAM',
+            'Web-Passwort':'Web password','Neues Passwort':'New password','Neues Passwort wiederholen':'Repeat new password','8 bis 63 Zeichen. Danach fragt der Browser neu nach der Anmeldung, der Benutzer bleibt admin.':'8 to 63 characters. The browser will then ask you to sign in again, the user is still admin.','Zurücksetzen':'Reset','Passwort speichern':'Save password','Die beiden Passwörter sind verschieden.':'The two passwords do not match.','Gespeichert. Melde dich beim nächsten Aufruf mit dem neuen Passwort an.':'Saved. Sign in with the new password next time.','Nicht gespeichert, das Gerät hat nicht geantwortet.':'Not saved, the device did not respond.',
+            'Aktionen':'Actions','Neu starten':'Restart','Radar neu starten':'Restart radar','Safe Mode':'Safe mode','Radar zurücksetzen':'Reset radar','Technik':'Technical','Alle Messwerte':'All readings','Protokoll':'Log','an':'on','aus':'off',
+            'Jetzt abgleichen?':'Calibrate now?','Nötig: Das Gerät läuft seit einer Stunde, und der Ring war seit rund einer Stunde aus oder gleichmäßig an.':'Required: the device has been running for an hour, and the ring has been off or steadily on for about an hour.','Abgleichen':'Calibrate','CO₂ auf Frischluft abgleichen?':'Calibrate CO₂ to fresh air?','Nur, wenn das Gerät seit mindestens 5 Minuten an frischer Außenluft steht. Sonst misst es danach falsch.':'Only if the device has been in fresh outdoor air for at least 5 minutes. Otherwise its readings will be wrong.','Sensery neu starten?':'Restart Sensery?','Die Messwerte sind nach etwa 2 Minuten wieder da.':'Readings return after about 2 minutes.','Im Safe Mode starten?':'Start in safe mode?','Das Gerät misst dann nicht und nimmt nur neue Firmware an. Nach einigen Minuten startet es wieder normal.':'The device will not measure and only accepts new firmware. After a few minutes it starts normally again.','Safe Mode starten':'Start safe mode','Radar neu starten?':'Restart radar?','Die Präsenz fehlt für einige Sekunden.':'Presence is unavailable for a few seconds.','Radar zurücksetzen?':'Reset radar?','Zonen und Einstellungen des Radars gehen verloren.':'Radar zones and settings will be lost.','Web-Passwort zurücksetzen?':'Reset web password?','Danach gilt wieder das öffentlich bekannte Werkspasswort.':'The publicly known factory password will apply again.','Das hat nicht geklappt':'That did not work','Das Gerät hat nicht geantwortet. Prüfe die Verbindung und versuche es noch einmal.':'The device did not respond. Check the connection and try again.',
+            'Bereit':'Ready','intern':'internal','extern':'external','intern (Ersatz)':'internal (fallback)','CO2-Abgleich auf 420 ppm gestartet':'CO2 calibration to 420 ppm started','5 min Frischluft und unter 800 ppm nötig':'5 min of fresh air and less than 800 ppm needed','SCD41 ohne Daten':'SCD41 has no data','Referenz Temperatur eintragen':'enter a reference temperature','erst 1 Stunde nach dem Start':'only 1 hour after the start','Abweichung zu groß':'deviation too large','LED-Anteil unplausibel':'LED share implausible','Ring 1 Stunde aus oder gleichmäßig an lassen':'leave the ring off or steadily on for 1 hour',
+            'Verkabelung prüfen, dann neu starten':'check the wiring, then restart','Externe Sensoren fehlen, eigene Werte gelten':'External sensors missing, using own values','Startet, erste Messwerte nach etwa 2 Minuten':'Starting, first readings after about 2 minutes','Arbeitsspeicher knapp: Bluetooth-Proxy ausschalten':'Low on RAM: turn off the Bluetooth proxy','Werkspasswort der Weboberfläche ändern':'Change the factory web password','CO2-Sensor SCD41':'CO2 sensor SCD41','Lichtsensor BH1750':'Light sensor BH1750','VOC-Sensor SGP41':'VOC sensor SGP41',
+            'Luftfeuchtigkeit':'Humidity (own)','Absolute Luftfeuchtigkeit':'Absolute humidity','Raumluft AQI':'Room air quality','CO2 Qualitätswert':'CO2 score','Lüften empfohlen':'Ventilation advised','Luftfeuchtigkeit zu hoch':'Humidity too high','CO2 Bewertung':'CO2 rating','VOC Bewertung':'VOC rating','NOx Bewertung':'NOx rating','VOC Index':'VOC index','NOx Index':'NOx index','Klimaquelle aktiv':'Active climate source','Kalibrierung Status':'Calibration status','Erkannte Personen':'People detected','Bewegte Personen':'People moving','Statische Personen':'People still','Statische Präsenz':'Static presence','Freier Arbeitsspeicher':'Free RAM','WLAN Signal':'Wi-Fi signal','Sensor-Störung':'Sensor fault','Sensor-Status':'Sensor status','Gerätestatus':'Device status','ESPHome Version':'ESPHome version','Entfernung':'distance','Winkel':'angle','Geschwindigkeit':'speed','Auflösung':'resolution','Richtung':'direction'
+            };
+            const MUSTER=[
+            [/([0-9]+) Änderungen/,m=>m[1]+' changes'],
+            [/bisher (.*)/,m=>'was '+m[1].split(' ').map((x,i,a)=>i===a.length-1&&x==='Uhr'?'h':x).join(' ').replace(/.*/,x=>U(x))],
+            [/Nicht übernommen: (.*)/,m=>'Not applied: '+m[1].split(', ').map(U).join(', ')],
+            [/Taupunkt (.*)/,m=>'Dew point '+m[1]],
+            [/Leuchtet mit (.*)/,m=>'Lit at '+m[1]],
+            [/Gerade: (.*)/,m=>'Now: '+m[1]],
+            [/Zone ([0-9]) leeren/,m=>'Clear zone '+m[1]],
+            [/Zone ([0-9])( .*)?/,m=>'Zone '+m[1]+(m[2]?' '+U(m[2].slice(1)).toLowerCase():'')],
+            [/Ziel ([0-9]) (.*)/,m=>'Target '+m[1]+' '+U(m[2])],
+            [/Verlauf (.*)/,m=>'History: '+U(m[1])],
+            [/Temperatur (extern|intern.*), Feuchte (extern|intern.*)/,m=>'Temperature '+U(m[1])+', humidity '+U(m[2])],
+            [/Abgebrochen: (.*)/,m=>'Cancelled: '+U(m[1])],
+            [/Fertig: Temperatur \(Ring (an|aus)\)(.*), (Referenz von Hand|externe Referenz)/,m=>'Done: temperature (ring '+U(m[1])+')'+(m[2]===' und Feuchte'?' and humidity':m[2]?', humidity is too far off':'')+(m[3]==='externe Referenz'?', external reference':', manual reference')],
+            [/(.*) · (.*)/,m=>m[0].split(' · ').map(U).join(' · ')],
+            [/(.*); (.*)/,m=>m[0].split('; ').map(U).join('; ')],
+            [/Einrichtung nötig: mit Hotspot (.*) verbinden/,m=>'Setup needed: connect to hotspot '+m[1]],
+            [/Kein WLAN: Router prüfen oder über Hotspot (.*) neu einrichten/,m=>'No Wi-Fi: check the router or set it up again via hotspot '+m[1]],
+            [/(.*): Verkabelung prüfen, dann neu starten/,m=>U(m[1])+': '+EN['Verkabelung prüfen, dann neu starten']],
+            [/(.* (?:ausgefallen|ohne Daten)), (.*)/,m=>m[0].split(', ').map(U).join(', ')],
+            [/(.*) ausgefallen/,m=>U(m[1])+' failed'],
+            [/(.*) ohne Daten/,m=>U(m[1])+' has no data']
+            ];
+            let sprache='de';
+            try{
+            const u=new URL(location.href),p=u.searchParams.get('sprache');
+            sprache=p||localStorage.getItem('sprache')||(navigator.language||'de').slice(0,2);
+            if(p){localStorage.setItem('sprache',p);u.searchParams.delete('sprache');history.replaceState(null,'',u)}
+            }catch(e){}
+            if(sprache!=='de')sprache='en';
+            const LOC=()=>sprache==='de'?'de-DE':'en-GB';
+            function U(s){
+            if(sprache==='de')return s;
+            if(s in EN)return EN[s];
+            for(const [r,f] of MUSTER){const m=r.exec(s);if(m&&m[0]===s)return f(m)}
+            return s;
+            }
+            function knoten(n){
+            const p=n.parentElement;
+            if(!p||p.closest('[data-fest],pre,script,style'))return;
+            if(sprache==='de'){if(n.deutsch!=null&&n.data===n.englisch)n.data=n.deutsch;return}
+            const a=n.data,s=a.trim();if(!s||a===n.englisch)return;
+            const e=U(s);if(e===s)return;
+            n.deutsch=a;n.englisch=a.replace(s,()=>e);n.data=n.englisch;
+            }
+            function merkmal(x){
+            const a=x.getAttribute('aria-label');if(!a)return;
+            if(sprache==='de'){if(x.englisch===a)x.setAttribute('aria-label',x.deutsch);return}
+            const e=U(a);if(a===x.englisch||e===a)return;
+            x.deutsch=a;x.englisch=e;x.setAttribute('aria-label',e);
+            }
+            function uebersetzen(w){
+            if(w.nodeType===3)return knoten(w);
+            if(w.nodeType!==1)return;
+            if(w.hasAttribute('aria-label'))merkmal(w);
+            w.querySelectorAll('[aria-label]').forEach(merkmal);
+            const t=document.createTreeWalker(w,4);while(t.nextNode())knoten(t.currentNode);
+            }
+            function spracheZeigen(){
+            document.documentElement.lang=sprache;
+            const k=document.querySelector('.sprache');k.textContent=sprache==='de'?'EN':'DE';k.setAttribute('aria-label',sprache==='de'?'English':'Deutsch');k.lang=sprache==='de'?'en':'de';
+            uebersetzen(document.body);
+            }
+            new MutationObserver(l=>l.forEach(m=>m.type==='attributes'?merkmal(m.target):m.addedNodes.forEach(uebersetzen))).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label']});
+            document.querySelector('.sprache').addEventListener('click',()=>{
+            sprache=sprache==='de'?'en':'de';try{localStorage.setItem('sprache',sprache)}catch(e){}
+            spracheZeigen();if(typeof zeichnen==='function')zeichnen();
+            });
+            spracheZeigen();
+            const ICON={
+            'weather-windy':'M4,10A1,1 0 0,1 3,9A1,1 0 0,1 4,8H12A2,2 0 0,0 14,6A2,2 0 0,0 12,4C11.45,4 10.95,4.22 10.59,4.59C10.2,5 9.56,5 9.17,4.59C8.78,4.2 8.78,3.56 9.17,3.17C9.9,2.45 10.9,2 12,2A4,4 0 0,1 16,6A4,4 0 0,1 12,10H4M19,12A1,1 0 0,0 20,11A1,1 0 0,0 19,10C18.72,10 18.47,10.11 18.29,10.29C17.9,10.68 17.27,10.68 16.88,10.29C16.5,9.9 16.5,9.27 16.88,8.88C17.42,8.34 18.17,8 19,8A3,3 0 0,1 22,11A3,3 0 0,1 19,14H5A1,1 0 0,1 4,13A1,1 0 0,1 5,12H19M18,18H4A1,1 0 0,1 3,17A1,1 0 0,1 4,16H18A3,3 0 0,1 21,19A3,3 0 0,1 18,22C17.17,22 16.42,21.66 15.88,21.12C15.5,20.73 15.5,20.1 15.88,19.71C16.27,19.32 16.9,19.32 17.29,19.71C17.47,19.89 17.72,20 18,20A1,1 0 0,0 19,19A1,1 0 0,0 18,18Z',
+            'account-outline':'M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,6A2,2 0 0,0 10,8A2,2 0 0,0 12,10A2,2 0 0,0 14,8A2,2 0 0,0 12,6M12,13C14.67,13 20,14.33 20,17V20H4V17C4,14.33 9.33,13 12,13M12,14.9C9.03,14.9 5.9,16.36 5.9,17V18.1H18.1V17C18.1,16.36 14.97,14.9 12,14.9Z',
+            'lightbulb-on-outline':'M20,11H23V13H20V11M1,11H4V13H1V11M13,1V4H11V1H13M4.92,3.5L7.05,5.64L5.63,7.05L3.5,4.93L4.92,3.5M16.95,5.63L19.07,3.5L20.5,4.93L18.37,7.05L16.95,5.63M12,6A6,6 0 0,1 18,12C18,14.22 16.79,16.16 15,17.2V19A1,1 0 0,1 14,20H10A1,1 0 0,1 9,19V17.2C7.21,16.16 6,14.22 6,12A6,6 0 0,1 12,6M14,21V22A1,1 0 0,1 13,23H11A1,1 0 0,1 10,22V21H14M11,18H13V15.87C14.73,15.43 16,13.86 16,12A4,4 0 0,0 12,8A4,4 0 0,0 8,12C8,13.86 9.27,15.43 11,15.87V18Z',
+            'tune-variant':'M8 13C6.14 13 4.59 14.28 4.14 16H2V18H4.14C4.59 19.72 6.14 21 8 21S11.41 19.72 11.86 18H22V16H11.86C11.41 14.28 9.86 13 8 13M8 19C6.9 19 6 18.1 6 17C6 15.9 6.9 15 8 15S10 15.9 10 17C10 18.1 9.1 19 8 19M19.86 6C19.41 4.28 17.86 3 16 3S12.59 4.28 12.14 6H2V8H12.14C12.59 9.72 14.14 11 16 11S19.41 9.72 19.86 8H22V6H19.86M16 9C14.9 9 14 8.1 14 7C14 5.9 14.9 5 16 5S18 5.9 18 7C18 8.1 17.1 9 16 9Z',
+            'wrench-outline':'M22.61,19L13.53,9.91C14.46,7.57 14,4.81 12.09,2.91C9.79,0.61 6.21,0.4 3.66,2.26L7.5,6.11L6.08,7.5L2.25,3.69C0.39,6.23 0.6,9.82 2.9,12.11C4.76,13.97 7.47,14.46 9.79,13.59L18.9,22.7C19.29,23.09 19.92,23.09 20.31,22.7L22.61,20.4C23,20 23,19.39 22.61,19M19.61,20.59L10.15,11.13C9.54,11.58 8.86,11.85 8.15,11.95C6.79,12.15 5.36,11.74 4.32,10.7C3.37,9.76 2.93,8.5 3,7.26L6.09,10.35L10.33,6.11L7.24,3C8.5,2.95 9.73,3.39 10.68,4.33C11.76,5.41 12.17,6.9 11.92,8.29C11.8,9 11.5,9.66 11.04,10.25L20.5,19.7L19.61,20.59Z',
+            'molecule-co2':'M5,7A2,2 0 0,0 3,9V15A2,2 0 0,0 5,17H8V15H5V9H8V7H5M11,7A2,2 0 0,0 9,9V15A2,2 0 0,0 11,17H13A2,2 0 0,0 15,15V9A2,2 0 0,0 13,7H11M11,9H13V15H11V9M16,10.5V12H19V13.5H17.5A1.5,1.5 0 0,0 16,15V18H20.5V16.5H17.5V15H19A1.5,1.5 0 0,0 20.5,13.5V12A1.5,1.5 0 0,0 19,10.5H16Z',
+            'leaf':'M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z',
+            'spray':'M10,4H12V6H10V4M7,3H9V5H7V3M7,6H9V8H7V6M6,8V10H4V8H6M6,5V7H4V5H6M6,2V4H4V2H6M13,22A2,2 0 0,1 11,20V10A2,2 0 0,1 13,8V7H14V4H17V7H18V8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H13M13,10V20H18V10H13Z',
+            'thermometer':'M15 13V5A3 3 0 0 0 9 5V13A5 5 0 1 0 15 13M12 4A1 1 0 0 1 13 5V8H11V5A1 1 0 0 1 12 4Z',
+            'water-percent':'M12,3.25C12,3.25 6,10 6,14C6,17.32 8.69,20 12,20A6,6 0 0,0 18,14C18,10 12,3.25 12,3.25M14.47,9.97L15.53,11.03L9.53,17.03L8.47,15.97M9.75,10A1.25,1.25 0 0,1 11,11.25A1.25,1.25 0 0,1 9.75,12.5A1.25,1.25 0 0,1 8.5,11.25A1.25,1.25 0 0,1 9.75,10M14.25,14.5A1.25,1.25 0 0,1 15.5,15.75A1.25,1.25 0 0,1 14.25,17A1.25,1.25 0 0,1 13,15.75A1.25,1.25 0 0,1 14.25,14.5Z',
+            'smog':'M12,2C10.08,2 8.5,3.35 8.09,5.15C7.45,4.44 6.53,4 5.5,4A3.5,3.5 0 0,0 2,7.5H2A3.5,3.5 0 0,0 5.5,11H6.68V12H10.72V11H13.28V12H17.32V11H18.5A3.5,3.5 0 0,0 22,7.5H22A3.5,3.5 0 0,0 18.5,4H18.5C17.47,4 16.55,4.44 15.91,5.15C15.5,3.35 13.92,2 12,2M7.2,14L6.4,22H11L10.2,14H7.2M13.8,14L13,22H17.6L16.8,14H13.8Z',
+            'wifi':'M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.21,4.34 1.2,6.6L3,9C5.5,7.12 8.62,6 12,6C15.38,6 18.5,7.12 21,9L22.8,6.6C19.79,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.8C8.1,12.67 9.97,12 12,12C14.03,12 15.9,12.67 17.4,13.8L19.2,11.4C17.19,9.89 14.7,9 12,9Z',
+            'clock-outline':'M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z',
+            'chip':'M6,4H18V5H21V7H18V9H21V11H18V13H21V15H18V17H21V19H18V20H6V19H3V17H6V15H3V13H6V11H3V9H6V7H3V5H6V4M11,15V18H12V15H11M13,15V18H14V15H13M15,15V18H16V15H15Z',
+            'shield-check-outline':'M21,11C21,16.55 17.16,21.74 12,23C6.84,21.74 3,16.55 3,11V5L12,1L21,5V11M12,21C15.75,20 19,15.54 19,11.22V6.3L12,3.18L5,6.3V11.22C5,15.54 8.25,20 12,21M10,17L6,13L7.41,11.59L10,14.17L16.59,7.58L18,9',
+            'motion-sensor':'M10,0.2C9,0.2 8.2,1 8.2,2C8.2,3 9,3.8 10,3.8C11,3.8 11.8,3 11.8,2C11.8,1 11,0.2 10,0.2M15.67,1A7.33,7.33 0 0,0 23,8.33V7A6,6 0 0,1 17,1H15.67M18.33,1C18.33,3.58 20.42,5.67 23,5.67V4.33C21.16,4.33 19.67,2.84 19.67,1H18.33M21,1A2,2 0 0,0 23,3V1H21M7.92,4.03C7.75,4.03 7.58,4.06 7.42,4.11L2,5.8V11H3.8V7.33L5.91,6.67L2,22H3.8L6.67,13.89L9,17V22H10.8V15.59L8.31,11.05L9.04,8.18L10.12,10H15V8.2H11.38L9.38,4.87C9.08,4.37 8.54,4.03 7.92,4.03Z',
+            'account-multiple-outline':'M13.07 10.41A5 5 0 0 0 13.07 4.59A3.39 3.39 0 0 1 15 4A3.5 3.5 0 0 1 15 11A3.39 3.39 0 0 1 13.07 10.41M5.5 7.5A3.5 3.5 0 1 1 9 11A3.5 3.5 0 0 1 5.5 7.5M7.5 7.5A1.5 1.5 0 1 0 9 6A1.5 1.5 0 0 0 7.5 7.5M16 17V19H2V17S2 13 9 13 16 17 16 17M14 17C13.86 16.22 12.67 15 9 15S4.07 16.31 4 17M15.95 13A5.32 5.32 0 0 1 18 17V19H22V17S22 13.37 15.94 13Z',
+            'seat-outline':'M15,5V12H9V5H15M15,3H9A2,2 0 0,0 7,5V14H17V5A2,2 0 0,0 15,3M22,10H19V13H22V10M5,10H2V13H5V10M20,15H4V21H6V17H18V21H20V15Z',
+            'home-thermometer-outline':'M19 8C20.11 8 21 8.9 21 10V16.76C21.61 17.31 22 18.11 22 19C22 20.66 20.66 22 19 22C17.34 22 16 20.66 16 19C16 18.11 16.39 17.31 17 16.76V10C17 8.9 17.9 8 19 8M19 9C18.45 9 18 9.45 18 10V11H20V10C20 9.45 19.55 9 19 9M12 5.69L7 10.19V18H14.1L14 19L14.1 20H5V12H2L12 3L16.4 6.96C15.89 7.4 15.5 7.97 15.25 8.61L12 5.69Z',
+            'alert-circle-outline':'M11,15H13V17H11V15M11,7H13V13H11V7M12,2C6.47,2 2,6.5 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20Z'};
+            const icon=n=>'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="'+ICON[n]+'"/></svg>';
+            const el=(s,w)=>(w||document).querySelector(s), alle=(s,w)=>[...(w||document).querySelectorAll(s)];
+            const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+            const E={}, neu={}, verlauf={}, protokoll=[];
+            let titel='Sensery', online=false, letztes=0, laeuft=false, quelle, geplant=false, meldung='';
+            const roh=k=>E[k]&&E[k].value;
+            const zahl=k=>{const v=roh('sensor/'+k);return v==null||v==='NaN'||v===''?NaN:+v};
+            const text=k=>roh('text_sensor/'+k)||'';
+            const an=k=>roh('binary_sensor/'+k)===true;
+            const de=(v,n)=>isNaN(v)?'–':v.toLocaleString(LOC(),{minimumFractionDigits:n||0,maximumFractionDigits:n||0});
+            const stufe=t=>t==='Sehr gut'||t==='Gut'?'ok':t==='Erhöht'||t==='Mittel'?'warn':t.includes('chlecht')?'bad':'';
+            const nachkomma=s=>(String(s).split('.')[1]||'').length;
+            const RING='light/LED Ring', AUTO='switch/LED Automatik';
+            const R=(k,name,info,o)=>Object.assign({k,name,info},o);
+            const GRUPPEN={
+            praesenz:[
+            ['Radar',[
+            R('switch/LD2450 Mehrzielerkennung','Mehrere Personen erkennen','Aus: Das Radar verfolgt nur eine Person.'),
+            R('number/LD2450 Präsenz-Nachlaufzeit','Nachlaufzeit','So lange gilt der Raum nach der letzten Erkennung noch als belegt.')]],
+            ['Zonen',[
+            R('select/LD2450 Zonenmodus','Zonen verwenden','Im Modus "Nur in Zonen" ohne gezeichnete Zone wird niemand erkannt.',{texte:{Disabled:'Aus',Detection:'Nur in Zonen',Filter:'Zonen ausblenden'}})]]],
+            ampel:[
+            ['Ampel',[
+            R(AUTO,'Automatik','Der Ring zeigt die Luftqualität. Aus: Farbe und Helligkeit selbst wählen.'),
+            R('number/LED Helligkeit Tag','Helligkeit am Tag','',{regler:1}),
+            R('number/LED Helligkeit Nacht','Helligkeit in der Nacht','Gilt im Nachtfenster, solange das Zimmer noch hell ist.',{regler:1}),
+            R('switch/LED Fehlersignale','Fehlersignale','Kurzes Blinken, wenn ein Sensor oder das WLAN ausfällt.')]],
+            ['Nacht',[
+            R('switch/LED Nachtmodus','Nachtmodus','Im Dunkeln bleibt der Ring nachts aus. Nur sehr schlechte Luft zeigt er schwach rot.'),
+            R('number/LED Nacht ab','Nacht beginnt','',{einheit:'Uhr'}),
+            R('number/LED Nacht bis','Nacht endet','',{einheit:'Uhr'}),
+            R('number/LED Nachtmodus Schwelle','Dunkel ab','Unter dieser Helligkeit gilt das Zimmer als dunkel.',{jetzt:'Helligkeit'})]],
+            ['Anwesenheit',[
+            R('switch/LED Präsenzkopplung','Nur leuchten, wenn jemand da ist',''),
+            R('select/LED Präsenzquelle','Wer erkennt die Anwesenheit?','',{texte:{'Intern (Radar)':'Radar','Extern (HA-Präsenzmelder)':'Home Assistant','Intern oder Extern':'Beides'}}),
+            R('number/LED Präsenz-Nachlaufzeit','Noch leuchten nach dem Verlassen','')]]],
+            abgleich:[
+            ['Quellen',[
+            R('select/Temperaturquelle','Raumtemperatur kommt von','',{texte:{'Intern (SCD41)':'Sensery','Extern (HA-Sensor)':'Home Assistant'}}),
+            R('select/Feuchtequelle','Raumfeuchte kommt von','Den externen Sensor wählst du in Home Assistant aus.',{texte:{'Intern (SCD41)':'Sensery','Extern (HA-Sensor)':'Home Assistant'}}),
+            R('switch/VOC in Luftnote','VOC in die Luftqualität einrechnen','Aus: VOC wird nur angezeigt.')]],
+            ['Mit einem Thermometer abgleichen',[
+            R('number/Referenz Temperatur','Temperatur am Thermometer','Direkt neben dem Sensery messen. Gilt nach dem Speichern 10 Minuten.',{immer:1}),
+            R('number/Referenz Luftfeuchtigkeit','Feuchte am Thermometer','',{immer:1})]],
+            ['Korrektur von Hand',[
+            R('number/Korrektur Temperatur','Temperatur','Gleicht die Eigenwärme des Geräts aus.'),
+            R('number/Korrektur Temperatur LED-Ring','Zusätzlich bei leuchtendem Ring','Bei voller Ringleistung, sonst anteilig.'),
+            R('number/Korrektur Luftfeuchtigkeit','Feuchte',''),
+            R('number/Korrektur Helligkeit Faktor','Helligkeit, Faktor','1 bedeutet keine Korrektur.')]]],
+            system:[
+            ['Funk',[
+            R('switch/Bluetooth-Proxy','Bluetooth-Proxy','Leitet Bluetooth-Geräte in der Nähe an Home Assistant weiter.'),
+            R('switch/LD2450 Bluetooth','Bluetooth des Radars','Wird nur für die Hersteller-App gebraucht, sonst aus lassen.')]]]
+            };
+            const ZONEN=[1,2,3].map(n=>['X1','Y1','X2','Y2'].map(c=>'number/Zone '+n+' '+c));
+            const ZFARBE=['#36e2c4','#ffc27a','#b9a2ff'];
+            const TASTEN={
+            'button/Temperatur und Feuchte kalibrieren':['Jetzt abgleichen?','Nötig: Das Gerät läuft seit einer Stunde, und der Ring war seit rund einer Stunde aus oder gleichmäßig an.','Abgleichen'],
+            'button/SCD41 CO2-Kalibrierung 420 ppm':['CO₂ auf Frischluft abgleichen?','Nur, wenn das Gerät seit mindestens 5 Minuten an frischer Außenluft steht. Sonst misst es danach falsch.','Abgleichen'],
+            'button/Neustart':['Sensery neu starten?','Die Messwerte sind nach etwa 2 Minuten wieder da.','Neu starten'],
+            'button/Safe Mode':['Im Safe Mode starten?','Das Gerät misst dann nicht und nimmt nur neue Firmware an. Nach einigen Minuten startet es wieder normal.','Safe Mode starten'],
+            'button/LD2450 Neustart':['Radar neu starten?','Die Präsenz fehlt für einige Sekunden.','Neu starten'],
+            'button/LD2450 Werkseinstellungen':['Radar zurücksetzen?','Zonen und Einstellungen des Radars gehen verloren.','Zurücksetzen'],
+            'button/Web-Passwort zurücksetzen':['Web-Passwort zurücksetzen?','Danach gilt wieder das öffentlich bekannte Werkspasswort.','Zurücksetzen']
+            };
+            const SEITEN={luft:['Luft','weather-windy'],praesenz:['Präsenz','account-outline'],ampel:['Ampel','lightbulb-on-outline'],abgleich:['Abgleich','tune-variant'],system:['System','wrench-outline']};
+            const BEKANNT=new Set([RING,'text/Web-Passwort','select/LD2450 Baudrate',...ZONEN.flat(),...Object.keys(TASTEN),...Object.values(GRUPPEN).flat().flatMap(g=>g[1].map(r=>r.k))]);
+            const taste=(k,name,art)=>'<button data-taste="'+k+'" class="'+(art||'')+'">'+name+'</button>';
+            const gruppen=s=>GRUPPEN[s].map(g=>'<section data-gruppe><h2>'+g[0]+'</h2><div class="karte" data-karte="'+esc(g[0])+'">'+g[1].map(reihe).join('')+'</div></section>');
+            function reihe(r){
+            const kopf='<div><div class="name">'+r.name+'</div>'+(r.info?'<div class="info">'+r.info+'</div>':'')+(r.jetzt?'<div class="info" data-jetzt="'+r.jetzt+'"></div>':'')+'<div class="vorher" hidden></div></div>';
+            return '<div class="reihe'+(r.regler?' breit':'')+'" data-k="'+r.k+'" hidden>'+kopf+'<div class="bedien"></div></div>';
+            }
+            const HTML={
+            luft:()=>'<div class="karte warnung" data-lueften hidden>'+icon('weather-windy')+'<div><h3>Bitte lüften</h3><div class="info">Der CO₂-Wert liegt über 1000 ppm.</div></div></div>'+
+            '<section><h2>Einordnung</h2><div class="karte skalen" data-bau="skalen"></div></section>'+
+            '<section><h2>Verlauf seit dem Öffnen</h2><div class="karte"><div class="chips" data-bau="chips"></div><div class="graph"></div></div></section>'+
+            '<section><h2>Weitere Werte</h2><div class="karte daten" data-bau="weitere"></div></section>',
+            praesenz:()=>{const g=gruppen('praesenz');return '<section><h2>Live-Radar</h2><div class="karte"><svg class="radar" viewBox="-4200 -300 8400 6700"></svg><div class="chips" data-bau="zonen" style="margin-top:14px"></div><p class="hinweis" data-bau="zonentext"></p></div></section>'+g[1]+g[0]},
+            ampel:()=>{const g=gruppen('ampel');return g[0]+'<section data-hand hidden><h2>Von Hand</h2><div class="karte"><div class="reihe" data-ring="on"><div class="name">Ring leuchtet</div><input type="checkbox" class="schalter" aria-label="Ring leuchtet"></div><div class="reihe" data-ring="farbe"><div class="name">Farbe</div><input type="color" aria-label="Farbe"></div><div class="reihe breit" data-ring="hell"><div class="name">Helligkeit</div><div class="regler"><input type="range" min="1" max="100" aria-label="Helligkeit"><output class="wert"></output></div></div><div class="reihe" data-ring="effekt"><div class="name">Effekt</div><select aria-label="Effekt"></select></div></div></section>'+g[1]+g[2]},
+            abgleich:()=>{const g=gruppen('abgleich');return g[0]+g[1]+'<section><h2>Abgleich starten</h2><div class="karte"><p class="info" data-t="Kalibrierung Status" style="margin-bottom:14px"></p><div class="chips">'+taste('button/Temperatur und Feuchte kalibrieren','Temperatur und Feuchte abgleichen','voll')+taste('button/SCD41 CO2-Kalibrierung 420 ppm','CO₂ an Frischluft abgleichen')+'</div><p class="hinweis" data-erst hidden>Speichere zuerst deine Änderungen.</p></div></section>'+g[2]},
+            system:()=>'<section><h2>Gerät</h2><div class="karte liste" data-bau="geraet"></div></section>'+gruppen('system')[0]+
+            '<section data-passwort hidden><h2>Web-Passwort</h2><form class="karte"><input class="feld" type="text" name="username" value="admin" autocomplete="username" hidden><div class="reihe breit erste"><label class="name" for="p1">Neues Passwort</label><input class="feld" type="password" minlength="8" maxlength="63" required autocomplete="new-password" name="p1"></div><div class="reihe breit"><label class="name" for="p2">Neues Passwort wiederholen</label><input class="feld" type="password" minlength="8" maxlength="63" required autocomplete="new-password" name="p2"></div><p class="hinweis" data-pw>8 bis 63 Zeichen. Danach fragt der Browser neu nach der Anmeldung, der Benutzer bleibt admin.</p><div class="knoepfe" style="margin-top:14px">'+taste('button/Web-Passwort zurücksetzen','Zurücksetzen')+'<button class="voll">Passwort speichern</button></div></form></section>'+
+            '<section><h2>Aktionen</h2><div class="karte chips">'+taste('button/Neustart','Neu starten')+taste('button/LD2450 Neustart','Radar neu starten')+taste('button/Safe Mode','Safe Mode')+taste('button/LD2450 Werkseinstellungen','Radar zurücksetzen','rot')+'</div></section>'+
+            '<section><h2>Technik</h2><details class="karte" data-alle><summary>Alle Messwerte</summary><div class="liste"></div></details><details class="karte" data-log><summary>Protokoll</summary><pre></pre></details></section>'
+            };
+            el('main').innerHTML=Object.keys(SEITEN).map(s=>'<div class="seite" data-seite="'+s+'" hidden><aside></aside><div class="haupt">'+HTML[s]()+'</div></div>').join('');
+            el('.nav').innerHTML=Object.entries(SEITEN).map(([s,d])=>'<a href="#'+s+'">'+icon(d[1])+d[0]+'</a>').join('');
+            alle('form.karte label').forEach(l=>{const i=l.nextElementSibling;i.setAttribute('aria-label',l.textContent);l.removeAttribute('for')});
+            const REIHEN={};
+            Object.values(GRUPPEN).flat().forEach(g=>g[1].forEach(r=>{r.el=alle('[data-k]').find(x=>x.dataset.k===r.k);REIHEN[r.k]=r}));
+            const NAMEN=Object.fromEntries(Object.values(REIHEN).map(r=>[r.k,r.name]));
+            let seite='luft', graph='CO2', zone=-1;
+            const jetzt=k=>k in neu?neu[k]:roh(k);
+            function gleich(k,a,b){
+            if(k.startsWith('number/'))return Math.abs(a-b)<(+((E[k]||{}).step)||.1)/2;
+            return a===b;
+            }
+            function aendern(k,w){
+            if(laeuft)return;
+            meldung='';
+            const r=REIHEN[k];
+            if(gleich(k,w,roh(k))&&!(r&&r.immer))delete neu[k];else neu[k]=w;
+            zeichnen();
+            }
+            function bauen(r){
+            const e=E[r.k], b=el('.bedien',r.el), art=r.k.split('/')[0];
+            r.el.hidden=false;
+            if(art==='switch'){
+            b.innerHTML='<input type="checkbox" class="schalter">';
+            const i=b.firstChild;i.onchange=()=>aendern(r.k,i.checked);
+            r.zeigen=v=>i.checked=v===true;
+            }else if(art==='select'){
+            const t=r.texte||{};
+            b.innerHTML='<select>'+e.option.map(o=>'<option value="'+esc(o)+'">'+esc(t[o]||o)+'</option>').join('')+'</select>';
+            const i=b.firstChild;i.onchange=()=>aendern(r.k,i.value);
+            r.zeigen=v=>{if(document.activeElement!==i||!(r.k in neu))i.value=v};
+            r.lesbar=v=>t[v]||v;
+            }else{
+            const min=+e.min_value,max=+e.max_value,st=+e.step,n=nachkomma(e.step)&&st%1?1:0,u=r.einheit||e.uom||'';
+            const form=v=>v==null||isNaN(v)?'–':(+v).toLocaleString(LOC(),{minimumFractionDigits:n,maximumFractionDigits:n,useGrouping:false});
+            const setzen=v=>aendern(r.k,+Math.min(max,Math.max(min,v)).toFixed(3));
+            r.lesbar=v=>form(v)+' '+u;
+            if(r.regler){
+            b.innerHTML='<div class="regler"><input type="range" min="'+min+'" max="'+max+'" step="'+st+'"><output class="wert"></output></div>';
+            const i=el('input',b),o=el('output',b);i.oninput=()=>setzen(+i.value);
+            r.zeigen=v=>{if(v!=null)i.value=v;o.innerHTML=form(v)+'<small>'+esc(u)+'</small>'};
+            }else{
+            b.innerHTML='<div class="schritt"><button type="button" aria-label="Weniger">−</button><input inputmode="'+(min<0?'text':'decimal')+'"><span>'+esc(u)+'</span><button type="button" aria-label="Mehr">+</button></div>';
+            const i=el('input',b),k=alle('button',b),mal=d=>{const v=+jetzt(r.k);setzen(isNaN(v)?min:Math.round((v+d*st)/st)*st)};
+            k[0].onclick=()=>mal(-1);k[1].onclick=()=>mal(1);
+            let getippt=false;
+            i.onfocus=()=>i.select();
+            i.oninput=()=>{getippt=true};
+            i.onblur=()=>{if(!getippt)return;getippt=false;const v=parseFloat(i.value.replace('−','-').replace(',','.'));if(!isNaN(v))setzen(v);i.value=form(jetzt(r.k))};
+            i.onkeydown=ev=>{if(ev.key==='Enter')i.blur()};
+            r.zeigen=v=>{if(document.activeElement!==i)i.value=form(v)};
+            }
+            }
+            el('input,select',b).setAttribute('aria-label',r.name);
+            }
+            const setze=(q,h)=>{if(q&&q.alt!==h){q.alt=h;q.innerHTML=h}};
+            const kachel=(ic,status,st,wert,einheit,name,info)=>'<div class="kachel'+(st==='warn'||st==='bad'?' t-'+st:'')+'"><div class="oben '+(st==='warn'||st==='bad'?'c-'+st:'')+'">'+icon(ic)+'<b class="'+(st?'c-'+st:'')+'">'+esc(status)+'</b></div><div class="gross">'+esc(wert)+(einheit&&wert!=='–'?'<small>'+esc(einheit)+'</small>':'')+'</div><div class="name">'+name+'</div><div class="info">'+esc(info||'')+'</div></div>';
+            const kopf=(titelzeile,lage,st,zusatz)=>'<div class="auge">'+esc(new Date().toLocaleDateString(LOC(),{weekday:'long',day:'numeric',month:'long'}))+' · <span data-fest>'+esc(titel)+'</span></div><h1>'+titelzeile+'</h1><div class="lage"><i class="punkt"'+(st==='warn'||st==='bad'?' style="background:var(--'+st+')"':'')+'></i><div>'+esc(lage)+(zusatz?' <span>'+esc(zusatz)+'</span>':'')+'</div></div>';
+            const feuchte=v=>isNaN(v)?['–','']:v<30?['Trocken','warn']:v<40?['Etwas trocken','warn']:v<=60?['Gut','ok']:v<65?['Etwas feucht','warn']:['Zu feucht','bad'];
+            const warm=v=>isNaN(v)?['–','']:v<19?['Kühl','warn']:v<=23?['Gut','ok']:['Warm','warn'];
+            const farbe=()=>{const l=E[RING]||{},c=l.color||{};return {on:l.state==='ON',r:c.r||0,g:c.g||0,b:c.b||0,hell:Math.max(1,Math.round((l.brightness==null?255:l.brightness)/2.55)),effekt:l.effect||'None'}};
+            const ring=()=>neu[RING]||farbe();
+            const dauer=s=>{const t=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return t?[t+','+Math.floor(h/2.4),'Tage']:h?[h+':'+String(m).padStart(2,'0'),'Std']:[m,'Min']};
+            function wuerfel(){
+            const f=ring(),x=f.on?[f.r,f.g,f.b]:[70,84,86],h=f.on?.55+.45*f.hell/100:.55;
+            const m=(w,a)=>'rgb('+x.map(c=>Math.round((c+(w-c)*a)*h)).join(',')+')';
+            return '<svg class="wuerfel" viewBox="-95 -92 190 190" role="img" aria-label="Sensery, Ring '+(f.on?'leuchtet':'aus')+'"><defs><radialGradient id="gl"><stop stop-color="'+m(0,0)+'" stop-opacity="'+(f.on?.5*h:0)+'"/><stop offset="1" stop-color="'+m(0,0)+'" stop-opacity="0"/></radialGradient><radialGradient id="ob"><stop stop-color="'+m(255,f.on?.8:.15)+'"/><stop offset="1" stop-color="'+m(255,f.on?.35:.05)+'"/></radialGradient></defs><ellipse cy="-15" rx="125" ry="105" fill="url(#gl)"/><g stroke-linejoin="round" stroke-width="5"><path fill="#26333a" stroke="#26333a" d="M-56.3 32.5L0 65V30.6L-56.3-1.9Z"/><path fill="#1a242a" stroke="#1a242a" d="M56.3 32.5L0 65V30.6L56.3-1.9Z"/><path fill="'+m(255,.18)+'" stroke="'+m(255,.18)+'" d="M-56.3-5.5L0 27V5L-56.3-27.5Z"/><path fill="'+m(0,.22)+'" stroke="'+m(0,.22)+'" d="M56.3-5.5L0 27V5L56.3-27.5Z"/><path fill="url(#ob)" stroke="'+m(255,.4)+'" d="M0-60L56.3-27.5L0 5L-56.3-27.5Z"/></g></svg>';
+            }
+            const SKALEN=[
+            ['CO₂','CO2',' ppm',400,2000,400,1000,0,'gut bis 1000',()=>[text('CO2 Bewertung'),stufe(text('CO2 Bewertung'))]],
+            ['Feuchte','Raumfeuchte',' %',20,80,40,60,0,'ideal 40 bis 60',()=>feuchte(zahl('Raumfeuchte'))],
+            ['Temperatur','Raumtemperatur',' °C',14,28,19,23,1,'ideal 19 bis 23',()=>warm(zahl('Raumtemperatur'))],
+            ['VOC-Index','VOC Index','',0,500,0,150,0,'100 ist üblich',()=>[text('VOC Bewertung'),stufe(text('VOC Bewertung'))]]];
+            const REIHENFOLGE={CO2:['CO₂','ppm',0],'Raumluft AQI':['Luftqualität','%',0],Raumtemperatur:['Temperatur','°C',1],Raumfeuchte:['Feuchte','%',0],'VOC Index':['VOC','',0],'NOx Index':['NOx','',0]};
+            const MALEN={
+            luft(a,h){
+            const q=text('Luftqualität'),l=an('Lüften empfohlen'),aqi=zahl('Raumluft AQI'),t=zahl('Raumtemperatur'),f=zahl('Raumfeuchte');
+            const v=t2=>[text(t2),stufe(text(t2))];
+            setze(a,kopf('Raumluft',q||'Warte auf Messwerte',stufe(q),l?'Bitte lüften':'')+'<div class="kacheln">'+
+            kachel('molecule-co2',...v('CO2 Bewertung'),de(zahl('CO2')),'ppm','CO₂',l?'Zeit zum Lüften':'gut bis 1000 ppm')+
+            kachel('leaf',q,stufe(q),de(aqi),'%','Luftqualität','100 % ist am besten')+
+            kachel('thermometer',...warm(t),de(t,1),'°C','Temperatur',roh('select/Temperaturquelle')==='Extern (HA-Sensor)'?'Raumsensor':'Sensery')+
+            kachel('water-percent',...feuchte(f),de(f),'%','Feuchte','Taupunkt '+de(zahl('Taupunkt'),1)+' °C')+
+            kachel('spray',...v('VOC Bewertung'),de(zahl('VOC Index')),'','VOC-Index','100 ist üblich')+
+            kachel('smog',...v('NOx Bewertung'),de(zahl('NOx Index')),'','NOx-Index','1 ist üblich')+'</div>');
+            el('[data-lueften]').hidden=!l;
+            setze(el('[data-bau=skalen]'),SKALEN.map(([n,k,u,von,bis,g1,g2,st,ziel,f2])=>{const w=zahl(k),[s,c]=f2(),p=x=>Math.max(0,Math.min(100,(x-von)/(bis-von)*100));return '<div class="skala"><div class="zeile"><h3>'+n+'</h3><div class="wert '+(c==='ok'?'':'c-'+c)+'">'+de(w,st)+'<small>'+u+'</small></div></div><div class="leiste"><i style="left:'+p(g1)+'%;width:'+(p(g2)-p(g1))+'%"></i>'+(isNaN(w)?'':'<u class="c-'+c+'" style="left:'+p(w)+'%"></u>')+'</div><div class="klein"><span>'+esc(s)+'</span><span>'+ziel+'</span></div></div>'}).join(''));
+            const d=(w,u,n)=>'<div><span class="wert">'+w+'<small>'+u+'</small></span><div>'+n+'</div></div>';
+            setze(el('[data-bau=weitere]'),d(de(zahl('Taupunkt'),1),'°C','Taupunkt')+d(de(zahl('Absolute Luftfeuchtigkeit'),1),'g/m³','Wasser in der Luft')+d(de(zahl('Helligkeit'),1),'lx','Helligkeit')+d(de(zahl('Temperatur'),1),'°C','Eigene Temperatur')+d(de(zahl('Luftfeuchtigkeit')),'%','Eigene Feuchte'));
+            kurve();
+            },
+            praesenz(a){
+            const da=an('Anwesenheit'),n=zahl('Erkannte Personen');
+            setze(a,kopf('Präsenz',da?'Jemand ist da':'Niemand da','',an('Bewegung')?'in Bewegung':'')+'<div class="kacheln">'+
+            kachel('account-outline',da?'Belegt':'Frei',da?'ok':'',da?'Ja':'Nein','','Anwesenheit',NAMEN&&{'Intern (Radar)':'laut Radar','Extern (HA-Präsenzmelder)':'laut Home Assistant','Intern oder Extern':'Radar oder Home Assistant'}[roh('select/LED Präsenzquelle')])+
+            kachel('account-multiple-outline',an('Präsenz')?'Erkannt':'Keine','',de(n),'','Personen','vom Radar gezählt')+
+            kachel('motion-sensor','Bewegung','',de(zahl('Bewegte Personen')),'','In Bewegung','')+
+            kachel('seat-outline','Ruhig','',de(zahl('Statische Personen')),'','Sitzen oder liegen','')+'</div>');
+            radar();
+            },
+            ampel(a){
+            const f=farbe(),auto=jetzt(AUTO)!==false,r=ring();
+            setze(a,kopf('Ampel',f.on?'Leuchtet mit '+f.hell+' %':'Ring ist aus',f.on?'':'',neu[RING]?'neue Farbe als Vorschau':roh(AUTO)?'Automatik':'von Hand')+wuerfel()+
+            '<p class="hinweis">Grün: gute Luft. Orange: bald lüften. Rot: jetzt lüften. Blau: keine Messwerte.</p>');
+            const s=el('[data-hand]');s.hidden=auto||!E[RING];
+            if(!s.hidden){
+            const i=n=>el('[data-ring='+n+'] input,[data-ring='+n+'] select');
+            i('on').checked=r.on;i('hell').value=r.hell;el('[data-ring=hell] output').textContent=r.hell+' %';
+            i('farbe').value='#'+[r.r,r.g,r.b].map(x=>x.toString(16).padStart(2,'0')).join('');
+            setze(i('effekt'),(E[RING].effects||['None']).map(o=>'<option value="'+esc(o)+'">'+(o==='None'?'Kein Effekt':esc(o))+'</option>').join(''));
+            i('effekt').value=r.effekt;
+            }
+            },
+            abgleich(a){
+            const t=zahl('Raumtemperatur'),f=zahl('Raumfeuchte');
+            setze(a,kopf('Abgleich',text('Klimaquelle aktiv')||'Warte auf Werte','')+'<div class="kacheln">'+
+            kachel('home-thermometer-outline','Raum','',de(t,1),'°C','Raumtemperatur','gilt für die Luftqualität')+kachel('water-percent','Raum','',de(f,1),'%','Raumfeuchte','gilt für die Luftqualität')+
+            kachel('thermometer','Eigene','',de(zahl('Temperatur'),1),'°C','Temperatur','im Sensery, korrigiert')+kachel('water-percent','Eigene','',de(zahl('Luftfeuchtigkeit'),1),'%','Feuchte','im Sensery, korrigiert')+'</div>');
+            const offen=Object.keys(neu).length>0;
+            el('[data-erst]').hidden=!offen;
+            alle('[data-seite=abgleich] [data-taste]').forEach(b=>b.disabled=offen||!online);
+            },
+            system(a){
+            const g=text('Gerätestatus'),gut=g==='OK',s=zahl('WLAN Signal'),m=zahl('Freier Arbeitsspeicher'),mu=(E['sensor/Freier Arbeitsspeicher']||{}).uom||'';
+            const st=an('Sensor-Störung'),w=isNaN(s)?['–','']:s>-72?['Gut','ok']:s>-80?['Mittel','warn']:['Schwach','bad'];
+            setze(a,kopf('System',!g?'Warte auf Daten':gut?'Alles in Ordnung':st?'Sensor prüfen':'Hinweis vorhanden',st?'bad':gut||!g?'':'warn')+'<div class="kacheln">'+
+            kachel(st?'alert-circle-outline':'shield-check-outline',st?'Störung':'OK',st?'bad':'ok',st?'Fehler':'Gut','','Sensoren',st?text('Sensor-Status'):'alle liefern Werte')+
+            kachel('wifi',...w,de(s),'dBm','WLAN',text('WLAN'))+
+            kachel('clock-outline','Läuft','',...(isNaN(zahl('Laufzeit'))?['–','']:dauer(zahl('Laufzeit'))),'Laufzeit','seit dem letzten Start')+
+            (isNaN(m)?'':kachel('chip','Speicher','',de(m),mu,'Frei','Arbeitsspeicher'))+'</div>');
+            setze(el('[data-bau=geraet]'),[['Status',g.split('; ').join(' · ')],['Sensoren',text('Sensor-Status')],['WLAN',text('WLAN'),1],['IP-Adresse',text('IP-Adresse')],['Firmware',text('ESPHome Version')],['Radar',text('LD2450 Firmware')]].filter(x=>x[1]).map(x=>'<div><span>'+x[0]+'</span><b'+(x[2]?' data-fest':'')+'>'+esc(x[1])+'</b></div>').join(''));
+            el('[data-passwort]').hidden=!E['text/Web-Passwort'];
+            if(el('[data-alle]').open)setze(el('[data-alle] .liste'),Object.values(E).filter(e=>/sensor/.test(e.domain)||!BEKANNT.has(e.id)).sort((x,y)=>U(x.name).localeCompare(U(y.name),sprache)).map(e=>'<div><span>'+esc(e.name)+'</span><b>'+esc(e.state==='NA'||e.state==null||e.state===''?'–':e.state==='ON'?'an':e.state==='OFF'?'aus':e.domain==='sensor'?(sprache==='de'?e.state.replace('.',','):e.state):e.state)+'</b></div>').join(''));
+            const p=el('[data-log] pre');if(el('[data-log]').open&&p.zahl!==protokoll.n){p.zahl=protokoll.n;const u=p.scrollTop+p.clientHeight>p.scrollHeight-30;p.textContent=protokoll.join('\n');if(u)p.scrollTop=p.scrollHeight}
+            }
+            };
+            function radar(){
+            const s=el('.radar'),z=ZONEN.map(k=>k.map(x=>+jetzt(x)||0)),gibt=!!E[ZONEN[0][0]],aus=jetzt('select/LD2450 Zonenmodus')==='Disabled';
+            let h='<g fill="none" stroke="#36e2c4" stroke-opacity=".28" stroke-width="16">';
+            for(let r=1;r<7;r++){const x=r*1000*Math.sin(Math.PI/3),y=6000-r*500;h+='<path d="M'+-x+' '+y+'A'+r*1000+' '+r*1000+' 0 0 1 '+x+' '+y+'"/>'}
+            h+='<path d="M0 6000L-5196 3000M0 6000L5196 3000"/></g>';
+            for(const r of [2,4,6])h+='<text x="60" y="'+(6000-r*1000+230)+'">'+r+' m</text>';
+            z.forEach((q,i)=>{const w=Math.abs(q[2]-q[0]),t=Math.abs(q[3]-q[1]);if(w&&t)h+='<g opacity="'+(aus?.45:1)+'"><rect x="'+Math.min(q[0],q[2])+'" y="'+(6000-Math.max(q[1],q[3]))+'" width="'+w+'" height="'+t+'" rx="90" fill="'+ZFARBE[i]+'" fill-opacity=".14" stroke="'+ZFARBE[i]+'" stroke-width="28"'+(ZONEN[i].some(k=>k in neu)?' stroke-dasharray="130 90"':'')+'/><text x="'+(Math.min(q[0],q[2])+110)+'" y="'+(6000-Math.max(q[1],q[3])+250)+'">Zone '+(i+1)+'</text></g>'});
+            for(let i=1;i<4;i++){const x=zahl('Ziel '+i+' X'),y=zahl('Ziel '+i+' Y');if((x||y)&&!isNaN(x+y))h+='<circle cx="'+x+'" cy="'+(6000-y)+'" r="300" fill="#fff" opacity=".18"/><circle cx="'+x+'" cy="'+(6000-y)+'" r="130" fill="#fff"/><text x="'+(x+350)+'" y="'+(6060-y)+'" style="fill:#fff">'+de(Math.hypot(x,y)/1000,1)+' m</text>'}
+            h+='<rect x="-260" y="5950" width="520" height="190" rx="70" fill="#36e2c4"/>';
+            setze(s,h);
+            s.classList.toggle('malen',zone>=0);
+            setze(el('[data-bau=zonen]'),!gibt?'':[0,1,2].map(i=>'<button data-zone="'+i+'" aria-pressed="'+(zone===i)+'">Zone '+(i+1)+'</button>').join('')+(zone>=0?'<button data-zone="leer">Zone '+(zone+1)+' leeren</button>':''));
+            setze(el('[data-bau=zonentext]'),!gibt?'':zone>=0?'Zieh im Radar ein Rechteck auf. Aktiv wird es erst mit "Speichern".':'Das Gerät steht unten in der Mitte. Wähle eine Zone, um sie zu zeichnen.');
+            }
+            {
+            const s=el('.radar');let start;
+            const ort=ev=>{const p=new DOMPoint(ev.clientX,ev.clientY).matrixTransform(s.getScreenCTM().inverse()),g=v=>Math.round(v/50)*50;return [Math.max(-4200,Math.min(4200,g(p.x))),Math.max(0,Math.min(6300,g(6000-p.y)))]};
+            const zieh=ev=>{if(!start||zone<0||laeuft)return;const p=ort(ev);if(Math.abs(p[0]-start[0])<200||Math.abs(p[1]-start[1])<200)return;zoneSetzen([Math.min(start[0],p[0]),Math.min(start[1],p[1]),Math.max(start[0],p[0]),Math.max(start[1],p[1])])};
+            s.onpointerdown=ev=>{if(zone>=0){start=ort(ev);s.setPointerCapture(ev.pointerId)}};
+            s.onpointermove=zieh;s.onpointerup=ev=>{zieh(ev);start=null};s.onpointercancel=()=>{start=null};
+            }
+            function zoneSetzen(w){ZONEN[zone].forEach((k,i)=>{if(gleich(k,w[i],roh(k)))delete neu[k];else neu[k]=w[i]});meldung='';zeichnen()}
+            function kurve(zeiger){
+            setze(el('[data-bau=chips]'),Object.entries(REIHENFOLGE).map(([k,v])=>'<button data-graph="'+k+'" aria-pressed="'+(graph===k)+'">'+v[0]+'</button>').join(''));
+            const g=el('.graph'),p=verlauf[graph]||[],[,u,st]=REIHENFOLGE[graph];
+            if(p.length<2){setze(g,'<div class="leer">Der Verlauf beginnt mit dem Öffnen der Seite.<br>Ältere Werte findest du in Home Assistant.</div>');return}
+            const W=Math.max(280,g.clientWidth),H=230,L=40,U=24,w=p.map(x=>x[1]);
+            let lo=Math.min(...w),hi=Math.max(...w),min=graph==='CO2'?60:graph==='Raumtemperatur'?1:6;
+            if(hi-lo<min){const m=(hi+lo)/2;lo=m-min/2;hi=m+min/2}
+            const ro=(hi-lo)*.12;lo=Math.max(0,lo-ro);hi+=ro;
+            const t0=p[0][0],t1=p[p.length-1][0],X=t=>L+(t-t0)/(t1-t0||1)*(W-L-6),Y=v=>8+(hi-v)/(hi-lo)*(H-U-8),uhr=t=>new Date(t).toLocaleTimeString(LOC(),{hour:'2-digit',minute:'2-digit'});
+            let d='',vor=0;for(const [t,v] of p){d+=(t-vor>180000?'M':'L')+X(t).toFixed(1)+' '+Y(v).toFixed(1);vor=t}
+            let h='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Verlauf '+REIHENFOLGE[graph][0]+'">';
+            for(let i=0;i<4;i++){const v=lo+(hi-lo)*i/3,y=Y(v);h+='<path stroke="#fff" stroke-opacity=".12" d="M'+L+' '+y+'H'+W+'"/><text x="'+(L-8)+'" y="'+(y+4)+'" text-anchor="end">'+de(v,hi-lo<4?1:0)+'</text>'}
+            h+='<text x="'+L+'" y="'+H+'">'+uhr(t0)+'</text><text x="'+W+'" y="'+H+'" text-anchor="end">'+uhr(t1)+'</text><path d="'+d+'" fill="none" stroke="#36e2c4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+            let tip='';
+            if(zeiger!=null){const n=p.reduce((a,b)=>Math.abs(X(b[0])-zeiger)<Math.abs(X(a[0])-zeiger)?b:a),x=X(n[0]);h+='<path stroke="#fff" stroke-opacity=".4" d="M'+x+' 8V'+(H-U)+'"/><circle cx="'+x+'" cy="'+Y(n[1])+'" r="5" fill="#36e2c4" stroke="#17211f" stroke-width="2"/>';tip='<div class="tipp" style="left:'+Math.max(60,Math.min(W-60,x))+'px"><b>'+de(n[1],st)+' '+u+'</b> · '+uhr(n[0])+'</div>'}
+            setze(g,h+'</svg>'+tip);
+            }
+            el('.graph').onpointermove=ev=>kurve(ev.clientX-el('.graph').getBoundingClientRect().left);
+            el('.graph').onpointerleave=()=>kurve();
+            function zeichnen(){if(!geplant){geplant=true;requestAnimationFrame(()=>{geplant=false;malen()})}}
+            function malen(){
+            online=quelle&&quelle.readyState===1&&Date.now()-letztes<35000;
+            el('.netz').classList.toggle('weg',!online);el('.netz span').textContent=online?titel:U('Keine Verbindung');
+            document.title=titel;
+            alle('.seite').forEach(s=>s.hidden=s.dataset.seite!==seite);
+            alle('.nav a').forEach(a=>{const s=a.hash.slice(1);if(s===seite)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+            a.classList.toggle('neu',Object.keys(neu).some(k=>heimat(k)===s))});
+            for(const r of Object.values(REIHEN)){
+            if(!E[r.k])continue;
+            if(!r.zeigen)bauen(r);
+            const g=r.k in neu,v=jetzt(r.k);
+            r.zeigen(v);
+            r.el.classList.toggle('neu',g);
+            const w=el('.vorher',r.el);w.hidden=!g;
+            if(g)w.textContent=gleich(r.k,v,roh(r.k))?'wird neu gesendet':'bisher '+(r.lesbar?r.lesbar(roh(r.k)):roh(r.k)?'an':'aus');
+            }
+            alle('[data-gruppe]').forEach(g=>{g.hidden=!el('.reihe:not([hidden])',g);alle('.reihe',g).filter(x=>!x.hidden).forEach((x,i)=>x.classList.toggle('erste',!i))});
+            alle('[data-jetzt]').forEach(x=>x.textContent='Gerade: '+de(zahl(x.dataset.jetzt),1)+' lx');
+            alle('[data-t]').forEach(x=>x.textContent=text(x.dataset.t));
+            alle('[data-taste]').forEach(b=>{b.hidden=!E[b.dataset.taste];b.disabled=!online});
+            MALEN[seite](el('[data-seite='+seite+'] aside'));
+            const n=zaehlen(),s=el('.sichern');
+            s.hidden=!n&&!meldung;
+            el('div',s).textContent=laeuft?'Wird gespeichert …':meldung||(n===1?'1 Änderung':n+' Änderungen');
+            alle('button',s).forEach(b=>{b.hidden=!n;b.disabled=laeuft||(b.dataset.tu==='speichern'&&!online)});
+            }
+            const heimat=k=>k===RING?'ampel':ZONEN.flat().includes(k)?'praesenz':Object.keys(GRUPPEN).find(s=>GRUPPEN[s].some(g=>g[1].some(r=>r.k===k)));
+            const zaehlen=()=>{const z=ZONEN.filter(q=>q.some(k=>k in neu)).length;return Object.keys(neu).filter(k=>!ZONEN.flat().includes(k)).length+z};
+            const pause=ms=>new Promise(r=>setTimeout(r,ms));
+            async function senden(k,tat,daten){
+            const [d,n]=k.split('/');
+            const r=await fetch('/'+d+'/'+encodeURIComponent(n)+'/'+tat,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(daten||{}).toString()});
+            if(!r.ok)throw new Error(r.status);
+            }
+            async function warten(pruefen,ms){const ende=Date.now()+ms;while(Date.now()<ende){if(pruefen())return true;await pause(80)}return pruefen()}
+            async function einer(k,w){
+            const d=k.split('/')[0];
+            if(k===RING){
+            if(!w.on)await senden(k,'turn_off');
+            else await senden(k,'turn_on',{r:w.r,g:w.g,b:w.b,brightness:Math.round(w.hell*2.55),effect:w.effekt});
+            return warten(()=>farbe().on===w.on,4000);
+            }
+            if(d==='switch')await senden(k,w?'turn_on':'turn_off');
+            else if(d==='select')await senden(k,'set',{option:w});
+            else await senden(k,'set',{value:w});
+            return warten(()=>gleich(k,w,roh(k)),5000);
+            }
+            async function speichern(){
+            if(laeuft)return;
+            if(jetzt(AUTO)!==false)delete neu[RING];
+            laeuft=true;meldung='';malen();
+            const rang=k=>k===RING?3:k.startsWith('switch/')?0:k.startsWith('select/')?2:1;
+            const liste=Object.keys(neu).sort((a,b)=>rang(a)-rang(b)),fehler=[],zonen=ZONEN.flat();
+            for(const k of liste){
+            let ok=false;
+            try{ok=await einer(k,neu[k]);if(zonen.includes(k))await pause(700)}catch(e){ok=false}
+            if(ok)delete neu[k];else fehler.push(NAMEN[k]||k.split('/')[1]);
+            }
+            for(const k of liste.filter(k=>zonen.includes(k)&&!(k in neu)))if(roh(k)==null)fehler.push(k.split('/')[1]);
+            laeuft=false;
+            meldung=fehler.length?'Nicht übernommen: '+fehler.join(', '):'Gespeichert';
+            malen();
+            if(!fehler.length)setTimeout(()=>{if(meldung==='Gespeichert'){meldung='';zeichnen()}},2500);
+            }
+            function fragen(t,p,ja){
+            const d=el('dialog');el('h3',d).textContent=t;el('p',d).textContent=p;el('.voll',d).textContent=ja;d.returnValue='';d.showModal();
+            return new Promise(r=>d.onclose=()=>r(d.returnValue==='ja'));
+            }
+            document.addEventListener('click',async ev=>{
+            const b=ev.target.closest('button');if(!b)return;
+            const d=b.dataset;
+            if(d.tu==='speichern')speichern();
+            else if(d.tu==='verwerfen'){for(const k in neu)delete neu[k];meldung='';if(document.activeElement)document.activeElement.blur();zeichnen()}
+            else if(d.graph){graph=d.graph;kurve()}
+            else if(d.zone==='leer')zoneSetzen([0,0,0,0]);
+            else if(d.zone){zone=zone===+d.zone?-1:+d.zone;zeichnen()}
+            else if(d.taste){
+            ev.preventDefault();
+            if(await fragen(...TASTEN[d.taste]))try{await senden(d.taste,'press')}catch(e){await fragen('Das hat nicht geklappt','Das Gerät hat nicht geantwortet. Prüfe die Verbindung und versuche es noch einmal.','OK')}
+            }
+            });
+            alle('[data-ring]').forEach(z=>{const i=el('input,select',z);i.oninput=()=>{
+            if(laeuft)return;
+            const r=Object.assign({},ring()),n=z.dataset.ring;
+            if(n==='on'){r.on=i.checked;if(r.on&&!(r.r+r.g+r.b))r.r=r.g=r.b=255}
+            if(n==='hell')r.hell=+i.value;
+            if(n==='effekt')r.effekt=i.value;
+            if(n==='farbe')[r.r,r.g,r.b]=[1,3,5].map(x=>parseInt(i.value.slice(x,x+2),16));
+            if(n!=='on')r.on=true;
+            meldung='';
+            if(JSON.stringify(r)===JSON.stringify(farbe()))delete neu[RING];else neu[RING]=r;
+            zeichnen();
+            }});
+            el('[data-passwort] form').onsubmit=async ev=>{
+            ev.preventDefault();
+            const f=ev.target,m=el('[data-pw]'),a=f.elements.p1.value;
+            if(a!==f.elements.p2.value){m.textContent='Die beiden Passwörter sind verschieden.';m.className='hinweis c-bad';return}
+            try{await senden('text/Web-Passwort','set',{value:a});f.reset();m.textContent='Gespeichert. Melde dich beim nächsten Aufruf mit dem neuen Passwort an.';m.className='hinweis c-ok'}
+            catch(e){m.textContent='Nicht gespeichert, das Gerät hat nicht geantwortet.';m.className='hinweis c-bad'}
+            };
+            alle('details').forEach(d=>d.ontoggle=zeichnen);
+            window.addEventListener('beforeunload',ev=>{if(Object.keys(neu).length)ev.preventDefault()});
+            window.addEventListener('resize',zeichnen);
+            const wechseln=()=>{const s=location.hash.slice(1);seite=SEITEN[s]?s:'luft';window.scrollTo(0,0);zeichnen()};
+            window.addEventListener('hashchange',wechseln);
+            function verbinden(){
+            if(quelle)quelle.close();
+            letztes=Date.now();
+            quelle=new EventSource('/events');
+            quelle.addEventListener('ping',ev=>{letztes=Date.now();try{const d=JSON.parse(ev.data);if(d.title)titel=d.title}catch(e){}zeichnen()});
+            quelle.addEventListener('state',ev=>{
+            letztes=Date.now();
+            const d=JSON.parse(ev.data);
+            if(!d.id)return;
+            const e=E[d.id]=Object.assign(E[d.id]||{},d);
+            if(!e.domain){e.domain=d.id.split('/')[0];e.name=d.id.split('/')[1]}
+            if(REIHENFOLGE[e.name]&&e.domain==='sensor'){const v=zahl(e.name),p=verlauf[e.name]=verlauf[e.name]||[];if(!isNaN(v)){p.push([Date.now(),v]);if(p.length>2880)p.shift()}}
+            zeichnen();
+            });
+            quelle.addEventListener('log',ev=>{letztes=Date.now();protokoll.push(ev.data.replace(/\u001b\[[0-9;]*m/g,''));protokoll.n=(protokoll.n||0)+1;if(protokoll.length>200)protokoll.shift();if(seite==='system')zeichnen()});
+            quelle.onerror=zeichnen;
+            }
+            let versteckt=0;
+            function sichtbar(){
+            if(document.hidden){versteckt=Date.now();return}
+            versteckt=0;if(quelle.readyState===2)verbinden();zeichnen();
+            }
+            document.addEventListener('visibilitychange',sichtbar);
+            setInterval(()=>{
+            if(document.hidden){if(!laeuft&&versteckt&&Date.now()-versteckt>10000)quelle.close();return}
+            if(quelle.readyState===2||Date.now()-letztes>45000)verbinden();zeichnen();
+            },5000);
+            {const l=document.createElement('link');l.rel='icon';l.href='data:image/svg+xml,'+encodeURIComponent(el('.zeichen').outerHTML.replace('<svg','<svg xmlns="http:/'+'/www.w3.org/2000/svg"').replace('<rect','<rect rx="120"'));document.head.append(l)}
+            wechseln();verbinden();
+            </script>
+            </body>
+            </html>)seite";
+            static const char EINRICHTUNG[] = R"einr(<!doctype html>
+            <html lang="de">
+            <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+            <meta name="theme-color" content="#0d1113">
+            <title>Sensery einrichten</title>
+            <style>
+            :root{--a:#36e2c4;--sub:rgba(255,255,255,.7);--line:rgba(255,255,255,.14);--card:rgba(255,255,255,.065);--ok:#8fe3a6;--warn:#ffc27a;--bad:#ff8a80;--verlauf:linear-gradient(100deg,#22c5cf,#4ff0b8)}
+            *{box-sizing:border-box}
+            html{color-scheme:dark;background:#0d1113}
+            body{margin:0;min-height:100vh;color:#fff;font:16px/1.45 "Hanken Grotesk",Inter,Roboto,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+            [hidden]{display:none!important}
+            .hinten{position:fixed;inset:0;z-index:-1;background:radial-gradient(640px 520px at 6% 4%,rgba(45,216,193,.30),transparent),radial-gradient(1000px 560px at 100% -8%,rgba(29,127,122,.55),transparent),#0d1113}
+            .rahmen{max-width:520px;margin:auto;padding:22px 20px 40px}
+            .kopf{display:flex;align-items:center;gap:12px;margin-bottom:34px}
+            .kopf .zeichen{width:42px;height:42px;border-radius:11px;box-shadow:0 0 26px rgba(45,216,193,.45)}
+            .kopf .wort{height:27px;overflow:visible}
+            .weg{display:flex;gap:6px;margin-bottom:22px}
+            .weg i{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.16)}
+            .weg i.da{background:var(--verlauf)}
+            h1{font-size:34px;line-height:1.1;letter-spacing:-.03em;margin:0 0 10px;outline:0}
+            p{margin:0 0 16px;color:var(--sub)}
+            b{color:#fff;font-weight:650}
+            .karte{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:0 0 16px}
+            .karte p:last-child{margin:0}
+            .warn{border-color:var(--warn)}
+            .zeile{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-top:1px solid var(--line);color:var(--sub)}
+            .zeile:first-child{border:0;padding-top:0}.zeile:last-child{padding-bottom:0}
+            .zeile b{text-align:right;overflow-wrap:anywhere}
+            button,input{font:inherit;color:inherit}
+            button,a.knopf{border:0;border-radius:14px;background:rgba(255,255,255,.12);font-weight:650;cursor:pointer;min-height:50px;padding:0 20px}
+            a.knopf{display:grid;place-items:center;text-decoration:none;color:#0b1f1d;background:var(--verlauf);margin-bottom:16px}
+            button.voll{background:var(--verlauf);color:#0b1f1d;flex:1}
+            button.link{background:none;color:var(--a);min-height:44px;padding:0;font-weight:600}
+            button:disabled{opacity:.45}
+            :focus-visible{outline:2px solid var(--a);outline-offset:2px}
+            h1:focus-visible{outline:0}
+            .knoepfe{display:flex;gap:10px;margin:22px 0 8px}
+            .wahl{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);margin-bottom:8px;padding:10px 16px;min-height:54px;overflow-wrap:anywhere}
+            .wahl[aria-pressed=true]{border-color:var(--a);background:rgba(54,226,196,.14)}
+            .wahl>span:first-child{flex:1}
+            .wahl small{display:block;font-size:14px;font-weight:400;color:var(--sub)}
+            .balken{display:flex;align-items:flex-end;gap:2px;flex:none}
+            .balken i{width:4px;border-radius:1px;background:rgba(255,255,255,.22)}
+            .balken i.an{background:var(--a)}
+            label{display:block;font-weight:600;margin:0 0 14px}
+            input:not([type=checkbox]){display:block;width:100%;height:50px;margin-top:6px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.09);padding:0 14px}
+            label.haken{display:flex;gap:10px;align-items:center;font-weight:400;color:var(--sub)}
+            .haken input{width:20px;height:20px;accent-color:var(--a);margin:0}
+            .sprache{margin-left:auto;min-height:36px;padding:0 12px;font-size:14px;border-radius:99px;flex:none}
+            @media(max-width:360px){.kopf .wort{height:22px}}
+            .fehler{color:var(--bad);font-weight:600;margin:0 0 12px}
+            .adresse{font-size:21px;font-weight:650;color:var(--a);overflow-wrap:anywhere;margin:0 0 6px}
+            ol{margin:0;padding-left:22px;color:var(--sub)}li{margin-bottom:9px}li:last-child{margin:0}
+            .dreht{width:34px;height:34px;border-radius:50%;border:4px solid rgba(255,255,255,.16);border-top-color:var(--a);animation:d 1s linear infinite;margin-bottom:18px}
+            @keyframes d{to{transform:rotate(1turn)}}
+            @media(prefers-reduced-motion:reduce){.dreht{animation-duration:4s}}
+            </style>
+            </head>
+            <body>
+            <div class="hinten"></div>
+            <div class="rahmen">
+            <header class="kopf">
+            <svg class="zeichen" viewBox="0 0 512 512"><defs><linearGradient id="t" x1="0" y1=".2" x2="1" y2=".8"><stop stop-color="#22c5cf"/><stop offset="1" stop-color="#4ff0b8"/></linearGradient></defs><rect width="512" height="512" fill="url(#t)"/><g transform="translate(256 270) scale(1.72)"><path fill="#0b1f1d" transform="rotate(14)" d="M60-80A100 100 0 1 1-60-80A82 82 0 1 0 60-80Z"/><path fill="none" stroke="#0b1f1d" stroke-width="21" stroke-linecap="round" d="M-43-35c16-24 27-24 43-9s27 15 43-9M-43 11c16-24 27-24 43-9s27 15 43-9"/></g></svg>
+            <svg class="wort" viewBox="6 -109 896 112" aria-hidden="true"><defs><linearGradient id="w"><stop stop-color="#22c5cf"/><stop offset="1" stop-color="#4ff0b8"/></linearGradient></defs><path fill="#f2f5f5" d="M65 2Q54 2 44 0Q33-2 25-6Q17-10 12-16Q7-22 7-31Q7-31 7-32Q7-33 8-34H43Q43-33 43-32Q43-32 43-32Q43-27 46-25Q49-22 54-21Q60-20 66-20Q71-20 76-20Q82-21 85-23Q89-25 89-29Q89-33 84-35Q79-37 71-39Q63-40 53-41Q45-43 37-45Q30-47 24-50Q18-54 14-60Q10-65 10-74Q10-83 15-90Q19-96 27-100Q35-104 45-106Q55-108 67-108Q78-108 87-106Q97-104 104-101Q112-97 116-91Q121-86 121-78Q121-77 121-76Q121-75 121-75H86V-76Q86-79 83-82Q80-84 76-85Q72-86 66-86Q64-86 60-86Q57-85 53-85Q50-84 48-82Q45-81 45-78Q45-74 49-73Q53-71 60-70Q66-69 74-68Q83-66 92-65Q101-63 108-60Q115-56 120-50Q124-44 124-34Q124-23 120-16Q115-9 107-5Q99-1 89 1Q78 2 65 2ZM202 2Q182 2 167-3Q153-9 145-22Q137-34 137-53Q137-71 145-84Q153-96 167-102Q181-108 201-108Q221-108 235-102Q249-96 256-84Q264-72 264-54V-46H173Q174-37 177-32Q180-26 187-23Q193-21 202-21Q208-21 212-22Q217-23 220-25Q224-27 226-30Q228-33 228-37H264Q264-28 259-21Q255-13 247-8Q238-3 227 0Q216 2 202 2ZM173-65H227Q227-70 225-73Q223-77 220-79Q217-82 212-83Q207-85 202-85Q193-85 187-82Q181-80 178-75Q174-71 173-65ZM282 0V-105H311L313-89H315Q320-96 326-100Q333-104 340-106Q348-108 356-108Q370-108 379-103Q388-99 393-89Q398-80 398-66V0H363V-61Q363-66 361-70Q360-74 357-76Q355-79 351-80Q347-81 342-81Q335-81 330-78Q324-75 321-70Q317-65 317-58V0ZM473 2Q462 2 451 0Q441-2 433-6Q424-10 420-16Q415-22 415-31Q415-31 415-32Q415-33 415-34H450Q450-33 450-32Q450-32 450-32Q450-27 453-25Q457-22 462-21Q467-20 473-20Q478-20 484-20Q489-21 493-23Q497-25 497-29Q497-33 492-35Q487-37 479-39Q470-40 461-41Q452-43 445-45Q437-47 431-50Q425-54 421-60Q418-65 418-74Q418-83 422-90Q426-96 434-100Q442-104 452-106Q463-108 474-108Q485-108 495-106Q504-104 512-101Q519-97 524-91Q528-86 528-78Q528-77 528-76Q528-75 528-75H493V-76Q493-79 490-82Q488-84 483-85Q479-86 474-86Q471-86 468-86Q464-85 461-85Q457-84 455-82Q453-81 453-78Q453-74 457-73Q461-71 467-70Q474-69 482-68Q490-66 499-65Q508-63 515-60Q523-56 527-50Q532-44 532-34Q532-23 527-16Q523-9 515-5Q507-1 496 1Q485 2 473 2Z"/><path fill="url(#w)" d="M610 2Q590 2 575-3Q560-9 552-22Q544-34 544-53Q544-71 552-84Q560-96 574-102Q589-108 608-108Q628-108 642-102Q656-96 664-84Q671-72 671-54V-46H581Q581-37 584-32Q588-26 594-23Q601-21 610-21Q615-21 620-22Q624-23 628-25Q631-27 633-30Q635-33 635-37H671Q671-28 667-21Q662-13 654-8Q646-3 635 0Q623 2 610 2ZM581-65H634Q634-70 632-73Q631-77 627-79Q624-82 619-83Q615-85 609-85Q601-85 595-82Q589-80 585-75Q582-71 581-65ZM689 0V-105H718L721-88H722Q725-94 729-99Q734-103 739-106Q745-108 752-108Q756-108 759-107Q762-107 765-106V-77H750Q744-77 739-75Q734-73 731-69Q728-65 726-60Q725-55 725-49V0ZM802 40Q795 40 789 39Q784 38 780 37V16H796Q803 16 808 14Q812 11 815 8Q817 4 819 0L772-105H810L828-58Q830-55 831-50Q833-45 835-40Q836-35 838-31H839Q840-33 841-36Q842-40 843-44Q845-48 846-51Q847-55 848-58L865-105H901L860-7Q855 3 851 12Q846 20 839 27Q833 33 824 37Q814 40 802 40Z"/></svg>
+            <button type="button" class="sprache"></button>
+            </header>
+            <div class="weg" aria-hidden="true"></div>
+            <main aria-live="polite"></main>
+            </div>
+            <script>
+            "use strict";
+            const EN={
+            'Sensery einrichten':'Set up Sensery','Zurück':'Back','Weiter':'Next','Speichern':'Save','Willkommen':'Welcome','In wenigen Schritten ist dein Sensery eingerichtet. Du brauchst dafür kein Internet und keine App.':'Your Sensery is set up in a few steps. You need no internet and no app.','Gerät':'Device','Sensoren':'Sensors','Los geht es':'Get started','in Ordnung':'all good','Bitte Verkabelung prüfen':'Please check the wiring','misst noch':'still measuring',
+            'Kein WLAN':'No Wi-Fi','Der Sensery erreicht sein WLAN gerade nicht. Er misst weiter und versucht es immer wieder. Ist nur der Router aus, musst du nichts tun.':'The Sensery cannot reach its Wi-Fi right now. It keeps measuring and keeps trying. If only the router is off, you do not need to do anything.','WLAN neu einrichten':'Set up Wi-Fi again','Messwerte ansehen':'View readings','Dafür brauchst du dein Web-Passwort. Der Benutzer heißt admin.':'You need your web password for this. The user is admin.',
+            'WLAN':'Wi-Fi','Mit welchem WLAN soll sich der Sensery verbinden? Er nutzt nur 2,4 GHz.':'Which Wi-Fi should the Sensery connect to? It only uses 2.4 GHz.','Anderes Netz eingeben':'Enter another network','Ohne WLAN nutzen':'Use without Wi-Fi','offenes Netz':'open network','Suche nach WLAN-Netzen':'Searching for Wi-Fi networks','Name des WLANs':'Wi-Fi name','WLAN-Passwort':'Wi-Fi password','Passwort anzeigen':'Show password','Bitte ein WLAN auswählen.':'Please choose a Wi-Fi network.','Der Name ist zu lang.':'The name is too long.','Das WLAN-Passwort hat 8 bis 63 Zeichen.':'The Wi-Fi password has 8 to 63 characters.',
+            'Web-Passwort':'Web password','Es schützt die Weboberfläche. Das Passwort ab Werk ist öffentlich bekannt, deshalb wähle hier ein eigenes.':'It protects the web interface. The factory password is publicly known, so choose your own here.','Neues Passwort':'New password','Wiederholen':'Repeat','8 bis 63 Zeichen. Der Benutzer heißt immer':'8 to 63 characters. The user is always','Später festlegen':'Set later','Bitte 8 bis 63 Zeichen eingeben.':'Please enter 8 to 63 characters.','Die Passwörter sind nicht gleich.':'The passwords do not match.',
+            'Der Sensery funktioniert komplett ohne. Du kannst ihn auch später noch verbinden.':'The Sensery works entirely without it. You can also connect it later.','Ohne Home Assistant':'Without Home Assistant','Bedienung nur über die Weboberfläche':'Use the web interface only','Mit Home Assistant':'With Home Assistant','Zusätzlich Verlauf, Automationen und externe Sensoren':'Adds history, automations and external sensors',
+            'Alles richtig?':'All correct?','Erst mit "Speichern" wird etwas übernommen.':'Nothing is applied until you press "Save".','ohne':'none','eigenes':'your own','noch ab Werk':'still factory','ja':'yes','nein':'no','Danach findest du den Sensery hier. Am besten jetzt notieren oder ein Bildschirmfoto machen:':'You will then find the Sensery here. Best write it down or take a screenshot now:','Der Hotspot schließt sich, sobald die Verbindung steht. Diese Seite kann dabei verschwinden.':'The hotspot closes once the connection is up. This page may disappear.','Speichern hat nicht geklappt. Bist du noch mit dem Hotspot verbunden?':'Saving did not work. Are you still connected to the hotspot?',
+            'Verbinde mit':'Connecting to','Das dauert bis zu einer Minute.':'This takes up to a minute.','Verschwindet der Hotspot':'If the hotspot','aus der WLAN-Liste, hat es geklappt. Verbinde dein Gerät dann wieder mit deinem WLAN und öffne:':'disappears from the Wi-Fi list, it worked. Then reconnect your device to your Wi-Fi and open:',
+            'Noch keine Verbindung':'No connection yet','Der Sensery konnte sich nicht verbinden mit':'The Sensery could not connect to','. Meist stimmt das WLAN-Passwort nicht, oder das Netz sendet nur auf 5 GHz.':'. Usually the Wi-Fi password is wrong, or the network is 5 GHz only.','WLAN prüfen':'Check Wi-Fi',
+            'Fertig':'Done','Der Sensery läuft jetzt ohne WLAN. Solange du mit dem Hotspot verbunden bist, erreichst du ihn unter:':'The Sensery now runs without Wi-Fi. While you are connected to the hotspot, you can reach it at:','Messwerte öffnen':'Open readings','Verbinde dein Gerät jetzt wieder mit':'Now reconnect your device to','und öffne die Weboberfläche:':'and open the web interface:','Der Sensery ist erreichbar.':'The Sensery is reachable.','Sensery öffnen':'Open Sensery',
+            'Anmelden mit Benutzer':'Sign in with user','und deinem neuen Passwort.':'and your new password.','und dem Passwort ab Werk aus der Anleitung.':'and the factory password from the instructions.','und deinem Web-Passwort.':'and your web password.','Fehlt die Anmeldung in diesem Fenster, öffne die Adresse im normalen Browser.':'If this window shows no sign-in, open the address in your normal browser.','WLAN später einrichten: wieder mit dem Hotspot verbinden.':'To set up Wi-Fi later, connect to the hotspot again.','Klappt die Adresse nicht, suche im Router nach':'If the address does not work, look in your router for','und öffne die IP-Adresse, die dort steht.':'and open the IP address shown there.','Blinkt der Ring nach zwei Minuten blau, stimmt das WLAN-Passwort nicht. Verbinde dich dann wieder mit dem Hotspot.':'If the ring flashes blue after two minutes, the Wi-Fi password is wrong. Then connect to the hotspot again.','In Home Assistant unter Einstellungen, Geräte und Dienste das gefundene Gerät hinzufügen und den API-Schlüssel aus deiner Konfiguration eingeben.':'In Home Assistant, go to Settings, Devices and services, add the discovered device and enter the API key from your configuration.'
+            };
+            const MUSTER=[];
+            let sprache='de';
+            try{
+            const u=new URL(location.href),p=u.searchParams.get('sprache');
+            sprache=p||localStorage.getItem('sprache')||(navigator.language||'de').slice(0,2);
+            if(p){localStorage.setItem('sprache',p);u.searchParams.delete('sprache');history.replaceState(null,'',u)}
+            }catch(e){}
+            if(sprache!=='de')sprache='en';
+            const LOC=()=>sprache==='de'?'de-DE':'en-GB';
+            function U(s){
+            if(sprache==='de')return s;
+            if(s in EN)return EN[s];
+            for(const [r,f] of MUSTER){const m=r.exec(s);if(m&&m[0]===s)return f(m)}
+            return s;
+            }
+            function knoten(n){
+            const p=n.parentElement;
+            if(!p||p.closest('[data-fest],pre,script,style'))return;
+            if(sprache==='de'){if(n.deutsch!=null&&n.data===n.englisch)n.data=n.deutsch;return}
+            const a=n.data,s=a.trim();if(!s||a===n.englisch)return;
+            const e=U(s);if(e===s)return;
+            n.deutsch=a;n.englisch=a.replace(s,()=>e);n.data=n.englisch;
+            }
+            function merkmal(x){
+            const a=x.getAttribute('aria-label');if(!a)return;
+            if(sprache==='de'){if(x.englisch===a)x.setAttribute('aria-label',x.deutsch);return}
+            const e=U(a);if(a===x.englisch||e===a)return;
+            x.deutsch=a;x.englisch=e;x.setAttribute('aria-label',e);
+            }
+            function uebersetzen(w){
+            if(w.nodeType===3)return knoten(w);
+            if(w.nodeType!==1)return;
+            if(w.hasAttribute('aria-label'))merkmal(w);
+            w.querySelectorAll('[aria-label]').forEach(merkmal);
+            const t=document.createTreeWalker(w,4);while(t.nextNode())knoten(t.currentNode);
+            }
+            function spracheZeigen(){
+            document.documentElement.lang=sprache;
+            const k=document.querySelector('.sprache');k.textContent=sprache==='de'?'EN':'DE';k.setAttribute('aria-label',sprache==='de'?'English':'Deutsch');k.lang=sprache==='de'?'en':'de';
+            uebersetzen(document.body);
+            }
+            new MutationObserver(l=>l.forEach(m=>m.type==='attributes'?merkmal(m.target):m.addedNodes.forEach(uebersetzen))).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label']});
+            document.querySelector('.sprache').addEventListener('click',()=>{
+            sprache=sprache==='de'?'en':'de';try{localStorage.setItem('sprache',sprache)}catch(e){}
+            spracheZeigen();if(typeof zeichnen==='function')zeichnen();
+            });
+            spracheZeigen();
+            document.title=U(document.title);
+            const q=s=>document.querySelector(s),H='http:/'+'/',haupt=q('main');
+            const T=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+            const bytes=s=>new TextEncoder().encode(s).length;
+            let G=null,netze=[],schritt='start',weg=0;
+            const w={ohne:false,ssid:'',psk:'',offen:false,andere:false,pw:'',spaeter:false,ha:false};
+            const adresse=()=>H+G.host+'.local';
+            const folge=()=>G.neu?['start','wlan'].concat(G.werk?['passwort']:[],['ha','pruefen']):['start','wlan','pruefen'];
+            const knoepfe=(weiter,aus)=>'<div class="knoepfe"><button type="button" data-tu="zurueck">Zurück</button><button class="voll"'+(aus?' disabled':'')+'>'+weiter+'</button></div>';
+            const balken=r=>'<span class="balken" aria-hidden="true" style="flex:none">'+[-85,-75,-65,-55].map((g,n)=>'<i class="'+(r>=g?'an':'')+'" style="height:'+(6+n*4)+'px"></i>').join('')+'</span>';
+            const S={
+            start:()=>G.neu?
+            '<h1 tabindex="-1">Willkommen</h1><p>In wenigen Schritten ist dein Sensery eingerichtet. Du brauchst dafür kein Internet und keine App.</p>'+
+            '<div class="karte"><div class="zeile">Gerät<b data-fest>'+T(G.name)+'</b></div><div class="zeile">Sensoren<b class="s"></b></div><div class="zeile">CO₂<b class="c"></b></div></div>'+
+            '<div class="knoepfe"><button class="voll">Los geht es</button></div>'
+            :'<h1 tabindex="-1">Kein WLAN</h1><p>Der Sensery erreicht sein WLAN gerade nicht. Er misst weiter und versucht es immer wieder. Ist nur der Router aus, musst du nichts tun.</p>'+
+            '<div class="knoepfe"><button class="voll">WLAN neu einrichten</button></div><a class="knopf" style="background:rgba(255,255,255,.12);color:#fff" href="/?ansicht=1&sprache='+sprache+'">Messwerte ansehen</a><p>Dafür brauchst du dein Web-Passwort. Der Benutzer heißt admin.</p>',
+            wlan:()=>'<h1 tabindex="-1">WLAN</h1><p>Mit welchem WLAN soll sich der Sensery verbinden? Er nutzt nur 2,4 GHz.</p><div class="netze"></div>'+
+            '<button type="button" class="link" data-tu="andere">Anderes Netz eingeben</button>'+
+            '<div class="felder"></div><p class="fehler" role="alert" hidden></p>'+knoepfe('Weiter')+
+            (G.neu?'<button type="button" class="link" data-tu="ohne">Ohne WLAN nutzen</button>':''),
+            passwort:()=>'<h1 tabindex="-1">Web-Passwort</h1><p>Es schützt die Weboberfläche. Das Passwort ab Werk ist öffentlich bekannt, deshalb wähle hier ein eigenes.</p>'+
+            '<label>Neues Passwort<input name="pw" type="password" autocomplete="new-password" value="'+T(w.pw)+'"></label><label>Wiederholen<input name="pw2" type="password" autocomplete="new-password" value="'+T(w.pw)+'"></label>'+
+            '<label class="haken"><input type="checkbox" data-zeigen>Passwort anzeigen</label><p>8 bis 63 Zeichen. Der Benutzer heißt immer <b>admin</b>.</p><p class="fehler" role="alert" hidden></p>'+knoepfe('Weiter')+
+            '<button type="button" class="link" data-tu="spaeter">Später festlegen</button>',
+            ha:()=>'<h1 tabindex="-1">Home Assistant</h1><p>Der Sensery funktioniert komplett ohne. Du kannst ihn auch später noch verbinden.</p>'+
+            [[false,'Ohne Home Assistant','Bedienung nur über die Weboberfläche'],[true,'Mit Home Assistant','Zusätzlich Verlauf, Automationen und externe Sensoren']].map(x=>'<button type="button" class="wahl" data-ha="'+x[0]+'" aria-pressed="'+(w.ha===x[0])+'"><span>'+x[1]+'<small>'+x[2]+'</small></span></button>').join('')+knoepfe('Weiter'),
+            pruefen:()=>'<h1 tabindex="-1">Alles richtig?</h1><p>Erst mit "Speichern" wird etwas übernommen.</p><div class="karte"><div class="zeile">WLAN<b>'+(w.ohne?'ohne':'<span data-fest>'+T(w.ssid)+'</span>')+'</b></div>'+
+            (G.werk&&G.neu?'<div class="zeile">Web-Passwort<b>'+(w.pw?'eigenes':'noch ab Werk')+'</b></div>':'')+(G.neu?'<div class="zeile">Home Assistant<b>'+(w.ha?'ja':'nein')+'</b></div>':'')+'</div>'+
+            (w.ohne?'':'<div class="karte"><p>Danach findest du den Sensery hier. Am besten jetzt notieren oder ein Bildschirmfoto machen:</p><p class="adresse">'+T(adresse())+'</p><p>Der Hotspot schließt sich, sobald die Verbindung steht. Diese Seite kann dabei verschwinden.</p></div>')+
+            '<p class="fehler" role="alert" hidden></p>'+knoepfe('Speichern'),
+            verbinden:()=>'<div class="dreht"></div><h1 tabindex="-1">Verbinde mit <span data-fest>'+T(w.ssid)+'</span></h1><p>Das dauert bis zu einer Minute.</p><div class="karte"><p>Verschwindet der Hotspot <b data-fest>'+T(G.hotspot)+'</b> aus der WLAN-Liste, hat es geklappt. Verbinde dein Gerät dann wieder mit deinem WLAN und öffne:</p><p class="adresse">'+T(adresse())+'</p></div>',
+            falsch:()=>'<h1 tabindex="-1">Noch keine Verbindung</h1><p>Der Sensery konnte sich nicht verbinden mit <b data-fest>'+T(w.ssid)+'</b>. Meist stimmt das WLAN-Passwort nicht, oder das Netz sendet nur auf 5 GHz.</p><div class="knoepfe"><button class="voll" data-tu="nochmal" type="button">WLAN prüfen</button></div>',
+            fertig:()=>'<h1 tabindex="-1">Fertig</h1>'+(w.ohne?
+            '<p>Der Sensery läuft jetzt ohne WLAN. Solange du mit dem Hotspot verbunden bist, erreichst du ihn unter:</p><p class="adresse">'+H+'192.168.4.1</p><a class="knopf" href="/?ansicht=1&sprache='+sprache+'">Messwerte öffnen</a>'
+            :'<p>Verbinde dein Gerät jetzt wieder mit <b data-fest>'+T(w.ssid)+'</b> und öffne die Weboberfläche:</p><p class="adresse">'+T(adresse())+'</p><p class="da" hidden>Der Sensery ist erreichbar.</p><a class="knopf" href="'+T(adresse())+'/?sprache='+sprache+'">Sensery öffnen</a>')+
+            '<div class="karte"><ol><li>Anmelden mit Benutzer <b>admin</b> und '+(w.pw?'deinem neuen Passwort':G.werk?'dem Passwort ab Werk aus der Anleitung':'deinem Web-Passwort')+'.</li>'+
+            (w.ohne?'<li>Fehlt die Anmeldung in diesem Fenster, öffne die Adresse im normalen Browser.</li><li>WLAN später einrichten: wieder mit dem Hotspot verbinden.</li>'
+            :'<li>Klappt die Adresse nicht, suche im Router nach <b data-fest>'+T(G.host)+'</b> und öffne die IP-Adresse, die dort steht.</li><li>Blinkt der Ring nach zwei Minuten blau, stimmt das WLAN-Passwort nicht. Verbinde dich dann wieder mit dem Hotspot.</li>')+
+            (w.ha&&!w.ohne?'<li>In Home Assistant unter Einstellungen, Geräte und Dienste das gefundene Gerät hinzufügen und den API-Schlüssel aus deiner Konfiguration eingeben.</li>':'')+'</ol></div>'
+            };
+            function zeige(s){
+            schritt=s;const f=folge(),n=f.indexOf(s);
+            q('.weg').innerHTML=n<0?'':f.map((_,k)=>'<i class="'+(k<=n?'da':'')+'"></i>').join('');
+            haupt.innerHTML='<form>'+S[s]()+'</form>';
+            if(s==='wlan'){netzliste();felder()}
+            stand();scrollTo(0,0);haupt.querySelector('h1').focus();
+            }
+            function stand(){
+            const s=q('.s'),c=q('.c');
+            if(s){s.textContent=G.stoerung?'Bitte Verkabelung prüfen':'in Ordnung';s.style.color=G.stoerung?'var(--warn)':'var(--ok)'}
+            if(c)c.textContent=G.co2===null?'misst noch':Math.round(G.co2)+' ppm';
+            }
+            function netzliste(){
+            const z=q('.netze');if(!z)return;
+            z.innerHTML=netze.length?netze.map((n,k)=>'<button type="button" class="wahl" data-netz="'+k+'" aria-pressed="'+(!w.andere&&n.ssid===w.ssid)+'"><span><span data-fest>'+T(n.ssid)+'</span>'+(n.lock?'':'<small>offenes Netz</small>')+'</span>'+balken(n.rssi)+'</button>').join(''):'<p>Suche nach WLAN-Netzen</p>';
+            }
+            function felder(){
+            const z=q('.felder');if(!z)return;
+            z.innerHTML=(w.andere?'<label>Name des WLANs<input name="ssid" autocapitalize="none" autocorrect="off" spellcheck="false" value="'+T(w.ssid)+'"></label>':'')+
+            ((w.andere||w.ssid)&&!w.offen?'<label>WLAN-Passwort<input name="psk" type="password" autocomplete="off" value="'+T(w.psk)+'"></label><label class="haken"><input type="checkbox" data-zeigen>Passwort anzeigen</label>':'');
+            }
+            function fehler(t){const f=q('.fehler');f.textContent=t;f.hidden=!t;return false}
+            function gueltig(){
+            if(schritt==='wlan'){
+            if(w.andere)w.ssid=q('[name=ssid]').value;
+            if(!w.ssid)return fehler('Bitte ein WLAN auswählen.');
+            if(bytes(w.ssid)>32)return fehler('Der Name ist zu lang.');
+            w.psk=w.offen?'':q('[name=psk]').value;
+            const n=bytes(w.psk);
+            if(!w.offen&&(n<8||n>63)&&!(w.andere&&!n))return fehler('Das WLAN-Passwort hat 8 bis 63 Zeichen.');
+            w.ohne=false;
+            }
+            if(schritt==='passwort'){
+            const a=q('[name=pw]').value,n=bytes(a);
+            if(n<8||n>63)return fehler('Bitte 8 bis 63 Zeichen eingeben.');
+            if(a!==q('[name=pw2]').value)return fehler('Die Passwörter sind nicht gleich.');
+            w.pw=a;
+            }
+            return true;
+            }
+            const naechster=()=>{const f=folge();zeige(f[f.indexOf(schritt)+1])};
+            async function speichern(){
+            const k=q('.voll');k.disabled=true;fehler('');
+            const d=new URLSearchParams();
+            if(!w.ohne){d.set('ssid',w.ssid);d.set('psk',w.psk)}
+            if(w.pw&&G.werk)d.set('passwort',w.pw);
+            try{
+            if([...d].length){
+            const r=await fetch('/einrichtung',{method:'POST',headers:{'X-Sensery':'1'},body:d});
+            if(!r.ok)throw 0;
+            }
+            weg=0;
+            if(w.ohne)zeige('fertig');else{zeige('verbinden');warten(Date.now())}
+            }catch(e){k.disabled=false;fehler('Speichern hat nicht geklappt. Bist du noch mit dem Hotspot verbunden?')}
+            }
+            const holen=async(u,ms)=>{const a=new AbortController(),t=setTimeout(()=>a.abort(),ms);try{const r=await fetch(u,{signal:a.signal,cache:'no-store'});if(!r.ok)throw 0;return await r.json()}finally{clearTimeout(t)}};
+            async function warten(start){
+            if(schritt!=='verbinden')return;
+            try{const s=await holen('/einrichtung.json',4000);weg=0;G=Object.assign(G,s);if(s.verbunden)return fertig();if(s.seit>=50)return zeige('falsch')}
+            catch(e){if(++weg>=4&&Date.now()-start>15000)return fertig()}
+            setTimeout(()=>warten(start),2500);
+            }
+            function fertig(){zeige('fertig');erreichbar()}
+            async function erreichbar(){
+            if(schritt!=='fertig'||w.ohne)return;
+            let hotspot=true;
+            try{const s=await holen('/einrichtung.json',3000);if(!s.verbunden&&s.seit>=50)return zeige('falsch')}catch(e){hotspot=false}
+            if(!hotspot)try{const a=new AbortController();setTimeout(()=>a.abort(),4000);await fetch(adresse()+'/',{mode:'no-cors',credentials:'omit',signal:a.signal});const d=q('.da');if(d)d.hidden=false;return}catch(e){}
+            setTimeout(erreichbar,4000);
+            }
+            haupt.addEventListener('submit',e=>{e.preventDefault();if(schritt==='pruefen')speichern();else if(gueltig())naechster()});
+            haupt.addEventListener('change',e=>{if('zeigen' in e.target.dataset)haupt.querySelectorAll('[name=pw],[name=pw2],[name=psk]').forEach(x=>x.type=e.target.checked?'text':'password')});
+            haupt.addEventListener('click',e=>{
+            const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+            if(d.netz){const n=netze[d.netz];if(n.ssid!==w.ssid)w.psk='';w.ssid=n.ssid;w.offen=!n.lock;w.andere=false;netzliste();felder();fehler('');const p=q('[name=psk]');if(p)p.focus()}
+            if(d.ha){w.ha=d.ha==='true';haupt.querySelectorAll('[data-ha]').forEach(x=>x.setAttribute('aria-pressed',x===b))}
+            if(d.tu==='andere'){w.andere=true;w.offen=false;w.ssid=w.psk='';netzliste();felder();q('[name=ssid]').focus()}
+            if(d.tu==='ohne'){w.ohne=true;w.ssid=w.psk='';naechster()}
+            if(d.tu==='spaeter'){w.pw='';naechster()}
+            if(d.tu==='nochmal')zeige('wlan');
+            if(d.tu==='zurueck'){const f=folge();zeige(f[f.indexOf(schritt)-1])}
+            });
+            async function lesen(){
+            if(['start','wlan'].includes(schritt)||!G)try{
+            const neu=await holen('/einrichtung.json',5000),erst=!G;G=neu;if(erst)zeige('start');else stand();
+            const c=await holen('/config.json',5000),l=c.aps.filter(a=>a.ssid).sort((a,b)=>b.rssi-a.rssi);
+            if(l.length&&JSON.stringify(l.map(a=>a.ssid))!==JSON.stringify(netze.map(a=>a.ssid))){const f=document.activeElement;netze=l;if(!(f&&f.dataset.netz))netzliste()}
+            }catch(e){}
+            setTimeout(lesen,4000);
+            }
+            lesen();
+            </script>
+            </body>
+            </html>)einr";
+
+            static auto hotspot_offen = []() {
+              return captive_portal::global_captive_portal != nullptr &&
+                     captive_portal::global_captive_portal->is_active();
+            };
+
+            // Ohne Anmeldung, deshalb nur im Hotspot und ohne gespeicherte
+            // Zugangsdaten auszugeben. Ein eigenes Web-Passwort lässt sich hier
+            // festlegen, aber nicht ersetzen.
+            class EinrichtungSeite : public AsyncWebHandler, public Component {
+             public:
+              bool canHandle(AsyncWebServerRequest *request) const override {
+                if (!hotspot_offen()) return false;
+                char puffer[AsyncWebServerRequest::URL_BUF_SIZE];
+                const auto url = request->url_to(puffer);
+                if (request->method() == HTTP_POST) return url == "/einrichtung";
+                if (request->method() != HTTP_GET) return false;
+                if (url == "/") return !request->hasParam("ansicht");
+                // Liste der WLAN-Netze: captive_portal. Messwerte: web_server.
+                return url != "/config.json" &&
+                       !id(webserver).canHandle(request);
+              }
+              void handleRequest(AsyncWebServerRequest *request) override {
+                char puffer[AsyncWebServerRequest::URL_BUF_SIZE];
+                const auto url = request->url_to(puffer);
+                if (request->method() == HTTP_POST) {
+                  this->speichern_(request);
+                } else if (url == "/") {
+                  request->send(request->beginResponse(200, "text/html",
+                    reinterpret_cast<const uint8_t *>(EINRICHTUNG), sizeof(EINRICHTUNG) - 1));
+                } else if (url == "/einrichtung.json") {
+                  this->zustand_(request);
+                } else {
+                  // Adressen, mit denen Handys nach einer Anmeldeseite suchen.
+                  char ip[network::IP_ADDRESS_BUFFER_SIZE];
+                  wifi::global_wifi_component->wifi_soft_ap_ip().str_to(ip);
+                  request->redirect(std::string("http:/" "/") + ip + "/");
+                }
+              }
+
+             protected:
+              void zustand_(AsyncWebServerRequest *request) {
+                const uint32_t seit = this->gespeichert_ms_;
+                const std::string text = json::build_json([&](JsonObject root) {
+                  root["name"] = App.get_friendly_name().c_str();
+                  root["host"] = App.get_name().c_str();
+                  root["hotspot"] = "${hotspot_name}";
+                  root["neu"] = this->neu_ || !wifi::global_wifi_component->has_sta();
+                  root["werk"] = id(web_passwort_eigen).empty();
+                  root["stoerung"] = id(sensor_stoerung).state;
+                  const float co2 = id(scd41_co2).state;
+                  if (std::isnan(co2)) root["co2"] = nullptr;
+                  else root["co2"] = co2;
+                  root["verbunden"] = wifi::global_wifi_component->is_connected();
+                  root["seit"] = seit == 0 ? 0 : (millis() - seit) / 1000;
+                });
+                request->send(200, "application/json", text.c_str());
+              }
+              void speichern_(AsyncWebServerRequest *request) {
+                const std::string ssid = request->arg("ssid"), psk = request->arg("psk"),
+                                  passwort = request->arg("passwort");
+                // Der eigene Header verhindert Aufrufe durch fremde Webseiten.
+                if (!request->hasHeader("X-Sensery") || ssid.size() > 32 || psk.size() > 63 ||
+                    (!psk.empty() && psk.size() < 8) || (ssid.empty() && passwort.empty()) ||
+                    (!passwort.empty() && (passwort.size() < 8 || passwort.size() > 63 ||
+                                           !id(web_passwort_eigen).empty()))) {
+                  request->send(400);
+                  return;
+                }
+                if (!ssid.empty()) {
+                  this->neu_ = this->neu_ || !wifi::global_wifi_component->has_sta();
+                  this->gespeichert_ms_ = std::max<uint32_t>(millis(), 1);
+                }
+                request->send(200);
+                // Kurz warten, damit die Antwort noch ankommt.
+                this->set_timeout("speichern", 500, [ssid, psk, passwort]() {
+                  if (!passwort.empty()) {
+                    id(web_passwort_eigen) = passwort == "${web_werkspasswort}" ? "" : passwort;
+                    id(web_passwort_speichern).execute();
+                  }
+                  if (!ssid.empty()) wifi::global_wifi_component->save_wifi_sta(ssid, psk);
+                });
+              }
+              bool neu_{false};
+              uint32_t gespeichert_ms_{0};
+            };
+
+            class SenserySeite : public AsyncWebHandler {
+             public:
+              bool canHandle(AsyncWebServerRequest *request) const override {
+                if (request->method() != HTTP_GET) return false;
+                char puffer[AsyncWebServerRequest::URL_BUF_SIZE];
+                return request->url_to(puffer) == "/";
+              }
+              void handleRequest(AsyncWebServerRequest *request) override {
+                request->send(request->beginResponse(200, "text/html",
+                  reinterpret_cast<const uint8_t *>(SEITE), sizeof(SEITE) - 1));
+              }
+            };
+            // add_handler prüft die Anmeldung wie bei der übrigen Oberfläche.
+            // Reihenfolge zählt: Im Hotspot nimmt captive_portal sonst alle Aufrufe an,
+            // auch die der Oberfläche. web_server wird deshalb hier schon angemeldet.
+            auto *basis = web_server_base::global_web_server_base;
+            basis->add_handler_without_auth(new EinrichtungSeite());
+            basis->add_handler(new SenserySeite());
+            basis->add_handler(id(webserver));
+    - priority: -100
+      then:
+        - lambda: 'id(kalibrier_status).publish_state("Bereit");'
+        - delay: 40s
+        - script.execute: led_status_aktualisieren
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
+    # WLAN-Code im Flash statt im Arbeitsspeicher. Er wird dadurch etwas
+    # langsamer, das fällt bei den kleinen Datenmengen hier nicht auf.
+    sdkconfig_options:
+      CONFIG_ESP_WIFI_IRAM_OPT: n
+      CONFIG_ESP_WIFI_RX_IRAM_OPT: n
+    # Spart noch etwas Arbeitsspeicher. Steht im Startprotokoll "Set
+    # flash_chip: ...", den Wert von dort hier eintragen.
+    # advanced:
+    #   flash_chip: generic
+
+packages:
+  # ---------------------------------------------------------------------------
+  # Basis: Logger, API, OTA, WLAN, Weboberfläche, Busse
+  # ---------------------------------------------------------------------------
+  basis:
+    # DEBUG bleibt global, damit die Start-Diagnose (I2C-Scan, LD2450-Firmware)
+    # im Log sichtbar ist. Die Meldungen zu jedem einzelnen Messwert sind leiser.
+    logger:
+      level: DEBUG
+      logs:
+        sensor: INFO
+        binary_sensor: INFO
+        text_sensor: INFO
+        light: INFO
+        number: INFO
+        select: INFO
+        switch: INFO
+        script: INFO
+        # Rechnen alle paar Sekunden und würden das Protokoll füllen.
+        dew_point.sensor: INFO
+        absolute_humidity.sensor: INFO
+
+    api:
+      # Ohne HA läuft der Sensery normal weiter (Standard wäre ein Neustart
+      # alle 15 Minuten).
+      reboot_timeout: 0s
+      encryption:
+        key: !secret sensery_api_key
+      # Nimmt die in Home Assistant ausgewählten externen Sensoren an. Der
+      # Blueprint "Externe Sensoren" ruft das bei jeder Änderung und einmal pro
+      # Minute auf. Leerer Text = Sensor fehlt oder ist nicht ausgewählt.
+      actions:
+        - action: externe_werte
+          variables:
+            temperatur: string  # °C
+            feuchte: string     # %
+            luftdruck: string   # hPa
+            praesenz: string    # "an" oder "aus"
+          then:
+            - lambda: |-
+                auto zahl = [](const auto &text, float min, float max) -> float {
+                  const std::string kopie(text.c_str(), text.size());
+                  const float wert = parse_number<float>(kopie).value_or(NAN);
+                  return wert >= min && wert <= max ? wert : NAN;
+                };
+                id(ext_temperatur).publish_state(zahl(temperatur, -40.0f, 85.0f));
+                id(ext_feuchte).publish_state(zahl(feuchte, 0.0f, 100.0f));
+                id(ext_luftdruck).publish_state(zahl(luftdruck, 700.0f, 1200.0f));
+                id(ext_praesenz).publish_state(
+                  praesenz == "an" ? 1.0f : (praesenz == "aus" ? 0.0f : NAN));
+
+    # OTA verschlüsselt mit demselben Schlüssel wie die API.
+    ota:
+      - platform: esphome
+        encryption: {}
+
+    wifi:
+      # Das WLAN wird bei der Einrichtung im Hotspot eingetragen und bleibt auch
+      # nach Updates gespeichert. Wer es fest vorgeben will:
+      # ssid: !secret wifi_ssid
+      # password: !secret wifi_password
+      # Stabilere Verbindung bei schwachem Empfang; Strom kommt vom Netzteil.
+      # Der Schalter "Bluetooth-Proxy" stellt das bei Bedarf um.
+      power_save_mode: none
+      # Ohne WLAN weitermessen statt alle 15 Minuten neu zu starten. Die
+      # Verbindung wird im Hintergrund weiter gesucht.
+      reboot_timeout: 0s
+      ap:
+        ssid: ${hotspot_name}
+        password: ${hotspot_passwort}
+
+    captive_portal:
+
+    # Webserver mit Anmeldung. Die Startseite steht oben unter on_boot.
+    # http://<geraetename>.local/
+    web_server:
+      id: webserver
+      port: 80
+      version: 3
+      # Die eingebaute ESPHome-Oberfläche weglassen, die Seiten stehen unter on_boot.
+      local: false
+      auth:
+        type: digest
+        username: admin
+        password: ${web_werkspasswort}
+      sorting_groups:
+        - id: web_luft
+          name: "Luft"
+          sorting_weight: 10
+        - id: web_praesenz
+          name: "Präsenz"
+          sorting_weight: 20
+        - id: web_ampel
+          name: "Ampel"
+          sorting_weight: 30
+        - id: web_kalibrierung
+          name: "Quellen und Kalibrierung"
+          sorting_weight: 40
+        - id: web_diagnose
+          name: "Diagnose"
+          sorting_weight: 50
+        - id: web_radar
+          name: "Radar-Einstellungen"
+          sorting_weight: 60
+      # Kein Firmware-Upload über die Weboberfläche (/update), nur verschlüsseltes OTA.
+      ota: false
+
+    i2c:
+      id: i2c_bus
+      sda: GPIO8
+      scl: GPIO9
+      scan: true
+      frequency: 50kHz
+
+    uart:
+      id: uart_ld2450
+      tx_pin: GPIO21
+      rx_pin: GPIO20
+      baud_rate: 256000
+      parity: NONE
+      stop_bits: 1
+      rx_buffer_size: 512
+
+    # Eigenes Passwort der Weboberfläche, leer = Werkspasswort.
+    globals:
+      - id: web_passwort_eigen
+        type: std::string
+        restore_value: true
+        max_restore_data_length: 63
+
+    script:
+      - id: web_passwort_anwenden
+        then:
+          - lambda: |-
+              // Fester Puffer, weil der Webserver nur einen Zeiger behält.
+              static char passwort[64];
+              const std::string &eigen = id(web_passwort_eigen);
+              snprintf(passwort, sizeof(passwort), "%s",
+                       eigen.empty() ? "${web_werkspasswort}" : eigen.c_str());
+              web_server_base::global_web_server_base->set_auth_password(passwort);
+
+      # Sofort dauerhaft speichern, falls gleich der Strom weg ist.
+      - id: web_passwort_speichern
+        mode: restart
+        then:
+          - script.execute: web_passwort_anwenden
+          - delay: 2s
+          - lambda: 'global_preferences->sync();'
+
+    text:
+      # Nur schreiben: Das Passwort wird nie angezeigt und nicht an HA gemeldet.
+      - platform: template
+        name: "Web-Passwort"
+        web_server: { sorting_group_id: web_diagnose }
+        id: web_passwort
+        icon: "mdi:lock-reset"
+        entity_category: config
+        mode: password
+        min_length: 8
+        max_length: 63
+        set_action:
+          - lambda: 'id(web_passwort_eigen) = x == "${web_werkspasswort}" ? "" : x;'
+          - script.execute: web_passwort_speichern
+
+    button:
+      # Zurück zum Werkspasswort, z. B. aus HA, wenn man sich ausgesperrt hat.
+      - platform: template
+        name: "Web-Passwort zurücksetzen"
+        web_server: { sorting_group_id: web_diagnose }
+        icon: "mdi:lock-open-alert"
+        entity_category: config
+        on_press:
+          - lambda: 'id(web_passwort_eigen).clear();'
+          - script.execute: web_passwort_speichern
+
+      - platform: restart
+        name: "Neustart"
+        web_server: { sorting_group_id: web_diagnose }
+        entity_category: config
+
+      - platform: safe_mode
+        name: "Safe Mode"
+        web_server: { sorting_group_id: web_diagnose }
+        entity_category: config
+
+  # ---------------------------------------------------------------------------
+  # Luft: SCD41 (CO2, Temperatur, Feuchte), SGP41 (VOC, NOx), BH1750, berechnete Werte
+  # ---------------------------------------------------------------------------
+  luft:
+    sensor:
+      # Werte der externen Sensoren aus Home Assistant (Aktion "externe_werte").
+      # Kommen 5 Minuten lang keine mehr, werden sie ungültig.
+      - platform: template
+        id: ext_temperatur
+        internal: true
+        update_interval: never
+        filters:
+          - timeout: 5min
+      - platform: template
+        id: ext_feuchte
+        internal: true
+        update_interval: never
+        filters:
+          - timeout: 5min
+      # Für die CO2-Druckkompensation. Kommt nie einer, gilt altitude_compensation;
+      # fällt er später aus, rechnet der SCD41 mit dem letzten Wert weiter.
+      - platform: template
+        id: ext_luftdruck
+        internal: true
+        update_interval: never
+        filters:
+          - timeout: 5min
+
+      - platform: scd4x
+        id: scd41_sensor
+        i2c_id: i2c_bus
+        address: 0x62
+        measurement_mode: low_power_periodic
+        update_interval: 30s
+        automatic_self_calibration: true
+        # Fester Grundwert im Sensor. Die Feinkorrektur läuft über die Felder
+        # "Korrektur ..." und den Knopf "Temperatur und Feuchte kalibrieren".
+        temperature_offset: 4.0
+        altitude_compensation: ${hoehe}
+        ambient_pressure_compensation_source: ext_luftdruck
+
+        co2:
+          name: "CO2"
+          web_server: { sorting_group_id: web_luft }
+          id: scd41_co2
+          unit_of_measurement: "ppm"
+          device_class: carbon_dioxide
+          state_class: measurement
+          accuracy_decimals: 0
+          icon: "mdi:molecule-co2"
+          filters:
+            - skip_initial: 2
+            - filter_out: 0
+            - median:
+                window_size: 3
+                send_every: 1
+                send_first_at: 1
+            # Bleibt der Sensor stumm, wird der Wert nach 5 min ungültig.
+            - timeout: 5min
+
+        # Rohwerte aus dem Gehäuse; "Temperatur" und "Luftfeuchtigkeit" unten
+        # sind die korrigierten Werte.
+        temperature:
+          id: scd41_temperatur_roh
+          internal: true
+          unit_of_measurement: "°C"
+          device_class: temperature
+          state_class: measurement
+          accuracy_decimals: 1
+          filters:
+            # Die ersten Messungen nach dem Start liegen etwa 4 °C zu hoch.
+            - skip_initial: 2
+            - median:
+                window_size: 3
+                send_every: 1
+                send_first_at: 1
+            # Bleibt der Sensor stumm, wird der Wert nach 5 min ungültig.
+            - timeout: 5min
+
+        humidity:
+          id: scd41_feuchte_roh
+          internal: true
+          unit_of_measurement: "%"
+          device_class: humidity
+          state_class: measurement
+          accuracy_decimals: 1
+          filters:
+            # Die ersten Messungen nach dem Start liegen etwa 4 °C zu hoch.
+            - skip_initial: 2
+            - median:
+                window_size: 3
+                send_every: 1
+                send_first_at: 1
+            # Bleibt der Sensor stumm, wird der Wert nach 5 min ungültig.
+            - timeout: 5min
+
+      - platform: bh1750
+        name: "Helligkeit"
+        web_server: { sorting_group_id: web_luft }
+        id: bh1750_lux
+        i2c_id: i2c_bus
+        address: 0x23
+        update_interval: 30s
+        device_class: illuminance
+        state_class: measurement
+        accuracy_decimals: 1
+        icon: "mdi:brightness-5"
+        filters:
+          - median:
+              window_size: 3
+              send_every: 1
+              send_first_at: 1
+          - lambda: "return x * id(helligkeit_faktor).state;"
+          - timeout: 5min
+
+      # SGP41 (VOC und NOx) am selben I2C-Bus, Adresse 0x59. Als SGP40
+      # gekauft, meldet sich aber als SGP41; die IDs heißen deshalb weiter
+      # sgp40_*. Misst intern jede
+      # Sekunde; Temperatur und Feuchte vom SCD41 gleichen die Messung aus.
+      # Der VOC-Index ist relativ: 100 = Durchschnitt der letzten Stunden,
+      # darüber mehr VOC als üblich. Nach dem ersten Start lernt der Sensor
+      # etwa 1-2 Stunden ein, die Werte davor sind wenig aussagekräftig.
+      # Der NOx-Index (Stickoxide, 1-500) ist ebenfalls relativ, aber mit
+      # 1 = üblich. Höhere Werte kommen z. B. vom Kochen mit Gas, Kerzen
+      # oder Abgasen von draußen.
+      - platform: sgp4x
+        id: sgp40_sensor
+        i2c_id: i2c_bus
+        address: 0x59
+        update_interval: 30s
+        store_baseline: true
+        compensation:
+          temperature_source: scd41_temperatur_roh
+          humidity_source: scd41_feuchte_roh
+        voc_index:
+          name: "VOC Index"
+          web_server: { sorting_group_id: web_luft }
+          id: sgp40_voc
+          state_class: measurement
+          accuracy_decimals: 0
+          icon: "mdi:air-filter"
+          filters:
+            - timeout: 5min
+        nox_index:
+          name: "NOx Index"
+          web_server: { sorting_group_id: web_luft }
+          id: sgp41_nox
+          state_class: measurement
+          accuracy_decimals: 0
+          icon: "mdi:smog"
+          filters:
+            - timeout: 5min
+
+      # Korrigierte SCD41-Werte. Die Gehäusewärme besteht aus einem festen
+      # Anteil und einem Anteil des LED-Rings, der der Ringleistung langsam folgt.
+      - platform: template
+        name: "Temperatur"
+        web_server: { sorting_group_id: web_luft }
+        id: scd41_temperature
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        accuracy_decimals: 1
+        update_interval: 10s
+        lambda: |-
+          return id(scd41_temperatur_roh).state + id(korrektur_temperatur).state +
+                 id(korrektur_led).state * id(led_waerme);
+
+      # Relative Feuchte auf die korrigierte Temperatur umgerechnet (Magnus).
+      - platform: template
+        name: "Luftfeuchtigkeit"
+        web_server: { sorting_group_id: web_luft }
+        id: scd41_humidity
+        unit_of_measurement: "%"
+        device_class: humidity
+        state_class: measurement
+        accuracy_decimals: 1
+        update_interval: 10s
+        lambda: |-
+          const float t_roh = id(scd41_temperatur_roh).state;
+          const float t_korr = id(scd41_temperature).state;
+          const float feuchte = id(scd41_feuchte_roh).state;
+          if (isnan(t_roh) || isnan(t_korr) || isnan(feuchte)) return NAN;
+          const float wert = feuchte * expf(17.62f * t_roh / (243.12f + t_roh) -
+                                            17.62f * t_korr / (243.12f + t_korr)) +
+                             id(korrektur_feuchte).state;
+          return std::max(0.0f, std::min(100.0f, wert));
+
+      # Diese beiden Werte nutzen Luftnote, Feuchtewarnung, Taupunkt und
+      # absolute Feuchte. Fehlt der externe Wert, gilt der SCD41.
+      - platform: template
+        name: "Raumtemperatur"
+        web_server: { sorting_group_id: web_luft }
+        id: raum_temperatur
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        accuracy_decimals: 1
+        update_interval: 10s
+        lambda: |-
+          const float wert = id(ext_temperatur).state;
+          id(temp_extern_aktiv) =
+            id(temperaturquelle).active_index().value_or(0) == 1 && !isnan(wert);
+          if (id(temp_extern_aktiv)) return wert;
+          return id(scd41_temperature).state;
+
+      - platform: template
+        name: "Raumfeuchte"
+        web_server: { sorting_group_id: web_luft }
+        id: raum_feuchte
+        unit_of_measurement: "%"
+        device_class: humidity
+        state_class: measurement
+        accuracy_decimals: 1
+        update_interval: 10s
+        lambda: |-
+          const float wert = id(ext_feuchte).state;
+          id(feuchte_extern_aktiv) =
+            id(feuchtequelle).active_index().value_or(0) == 1 && !isnan(wert);
+          if (id(feuchte_extern_aktiv)) return wert;
+          // Interne Feuchte auf die verwendete Raumtemperatur umrechnen; bei
+          // interner Temperatur ändert sich nichts.
+          const float feuchte = id(scd41_humidity).state;
+          const float t_innen = id(scd41_temperature).state;
+          const float t_raum = id(raum_temperatur).state;
+          if (isnan(feuchte) || isnan(t_innen) || isnan(t_raum)) return feuchte;
+          const float faktor = expf(17.62f * t_innen / (243.12f + t_innen) -
+                                    17.62f * t_raum / (243.12f + t_raum));
+          return std::min(100.0f, feuchte * faktor);
+
+      - platform: dew_point
+        name: "Taupunkt"
+        web_server: { sorting_group_id: web_luft }
+        id: calculated_dew_point
+        temperature: raum_temperatur
+        humidity: raum_feuchte
+        accuracy_decimals: 1
+        icon: "mdi:thermometer-water"
+
+      - platform: absolute_humidity
+        name: "Absolute Luftfeuchtigkeit"
+        web_server: { sorting_group_id: web_luft }
+        id: calculated_absolute_humidity
+        temperature: raum_temperatur
+        humidity: raum_feuchte
+        equation: Wobus
+        accuracy_decimals: 1
+        icon: "mdi:water-percent"
+
+      - platform: template
+        name: "Raumluft AQI"
+        web_server: { sorting_group_id: web_luft }
+        id: room_air_quality_index
+        unit_of_measurement: "%"
+        state_class: measurement
+        accuracy_decimals: 0
+        icon: "mdi:air-filter"
+        update_interval: 30s
+        lambda: |-
+          const float co2 = id(scd41_co2).state;
+          const float temperature = id(raum_temperatur).state;
+          const float humidity = id(raum_feuchte).state;
+
+          if (isnan(co2) || isnan(temperature) || isnan(humidity)) {
+            return NAN;
+          }
+
+          float co2_score = 0.0f;
+          float humidity_score = 0.0f;
+          float temperature_score = 0.0f;
+
+          if (co2 <= 600.0f) {
+            co2_score = 100.0f;
+          } else if (co2 >= 2000.0f) {
+            co2_score = 0.0f;
+          } else {
+            co2_score = 100.0f - ((co2 - 600.0f) / 1400.0f * 100.0f);
+          }
+
+          if (humidity >= 40.0f && humidity <= 60.0f) {
+            humidity_score = 100.0f;
+          } else if (humidity < 40.0f) {
+            humidity_score = 100.0f - ((40.0f - humidity) / 20.0f * 100.0f);
+          } else {
+            humidity_score = 100.0f - ((humidity - 60.0f) / 20.0f * 100.0f);
+          }
+
+          if (temperature >= 19.0f && temperature <= 23.0f) {
+            temperature_score = 100.0f;
+          } else if (temperature < 19.0f) {
+            temperature_score = 100.0f - ((19.0f - temperature) / 7.0f * 100.0f);
+          } else {
+            temperature_score = 100.0f - ((temperature - 23.0f) / 7.0f * 100.0f);
+          }
+
+          co2_score = std::max(0.0f, std::min(100.0f, co2_score));
+          humidity_score = std::max(0.0f, std::min(100.0f, humidity_score));
+          temperature_score = std::max(0.0f, std::min(100.0f, temperature_score));
+
+          float total_score =
+            (co2_score * 0.70f) +
+            (humidity_score * 0.20f) +
+            (temperature_score * 0.10f);
+
+          // Der schlechteste Einzelwert begrenzt die Note. Die Grenzen folgen
+          // den Stufen von "CO2 Bewertung" und "VOC Bewertung".
+          auto linear = [](float x, float x0, float y0, float x1, float y1) {
+            return y0 + (x - x0) / (x1 - x0) * (y1 - y0);
+          };
+          float grenze = 100.0f;
+          if (co2 >= 3000.0f) grenze = 0.0f;
+          else if (co2 >= 2000.0f) grenze = linear(co2, 2000.0f, 29.4f, 3000.0f, 0.0f);
+          else if (co2 >= 1400.0f) grenze = linear(co2, 1400.0f, 49.4f, 2000.0f, 30.0f);
+          else if (co2 >= 1000.0f) grenze = linear(co2, 1000.0f, 69.4f, 1400.0f, 50.0f);
+          else if (co2 >= 800.0f) grenze = linear(co2, 800.0f, 84.4f, 1000.0f, 70.0f);
+          total_score = std::min(total_score, grenze);
+
+          // Feuchte und Temperatur allein drücken höchstens auf "Schlecht".
+          total_score = std::min(total_score, 30.0f + 0.7f * humidity_score);
+          total_score = std::min(total_score, 30.0f + 0.7f * temperature_score);
+
+          // Optional: VOC. Bis 150 ("Gut") ohne Einfluss, 100 ist der Normalwert.
+          const float voc = id(sgp40_voc).state;
+          if (id(voc_in_luftnote).state && !isnan(voc)) {
+            if (voc >= 400.0f) grenze = 29.4f;
+            else if (voc >= 250.0f) grenze = linear(voc, 250.0f, 49.4f, 400.0f, 30.0f);
+            else if (voc >= 150.0f) grenze = linear(voc, 150.0f, 69.4f, 250.0f, 50.0f);
+            else grenze = 100.0f;
+            total_score = std::min(total_score, grenze);
+          }
+
+          return std::max(0.0f, std::min(100.0f, total_score));
+
+      - platform: template
+        name: "CO2 Qualitätswert"
+        web_server: { sorting_group_id: web_luft }
+        id: co2_quality_score
+        unit_of_measurement: "%"
+        state_class: measurement
+        accuracy_decimals: 0
+        icon: "mdi:molecule-co2"
+        update_interval: 30s
+        entity_category: diagnostic
+        lambda: |-
+          const float co2 = id(scd41_co2).state;
+          if (isnan(co2)) return NAN;
+          if (co2 <= 600.0f) return 100.0f;
+          if (co2 >= 2000.0f) return 0.0f;
+          return 100.0f - ((co2 - 600.0f) / 1400.0f * 100.0f);
+
+    binary_sensor:
+      - platform: template
+        name: "Lüften empfohlen"
+        web_server: { sorting_group_id: web_luft }
+        id: ventilation_recommended
+        device_class: problem
+        icon: "mdi:window-open-variant"
+        lambda: |-
+          const float co2 = id(scd41_co2).state;
+          if (isnan(co2)) return false;
+          return co2 >= 1000.0f;
+
+      - platform: template
+        name: "Luftfeuchtigkeit zu hoch"
+        web_server: { sorting_group_id: web_luft }
+        id: humidity_too_high
+        device_class: problem
+        icon: "mdi:water-alert"
+        lambda: |-
+          const float humidity = id(raum_feuchte).state;
+          if (isnan(humidity)) return false;
+          return humidity >= 65.0f;
+
+    text_sensor:
+      - platform: template
+        name: "Luftqualität"
+        web_server: { sorting_group_id: web_luft }
+        id: air_quality_text
+        icon: "mdi:air-filter"
+        update_interval: 30s
+        lambda: |-
+          const float score = id(room_air_quality_index).state;
+          if (isnan(score)) return {"Keine Messdaten"};
+          if (score >= 85.0f) return {"Sehr gut"};
+          if (score >= 70.0f) return {"Gut"};
+          if (score >= 50.0f) return {"Mittel"};
+          if (score >= 30.0f) return {"Schlecht"};
+          return {"Sehr schlecht"};
+
+      - platform: template
+        name: "CO2 Bewertung"
+        web_server: { sorting_group_id: web_luft }
+        id: co2_quality_text
+        icon: "mdi:molecule-co2"
+        update_interval: 30s
+        lambda: |-
+          const float co2 = id(scd41_co2).state;
+          if (isnan(co2)) return {"Keine Messdaten"};
+          if (co2 < 800.0f) return {"Sehr gut"};
+          if (co2 < 1000.0f) return {"Gut"};
+          if (co2 < 1400.0f) return {"Erhöht"};
+          if (co2 < 2000.0f) return {"Schlecht"};
+          return {"Sehr schlecht"};
+
+      # Einteilung nach Sensirion (VOC-Index 1-500, 100 = üblich).
+      - platform: template
+        name: "VOC Bewertung"
+        web_server: { sorting_group_id: web_luft }
+        id: voc_quality_text
+        icon: "mdi:air-filter"
+        update_interval: 30s
+        lambda: |-
+          const float voc = id(sgp40_voc).state;
+          if (isnan(voc)) return {"Keine Messdaten"};
+          if (voc < 100.0f) return {"Sehr gut"};
+          if (voc < 150.0f) return {"Gut"};
+          if (voc < 250.0f) return {"Erhöht"};
+          if (voc < 400.0f) return {"Schlecht"};
+          return {"Sehr schlecht"};
+
+      # Eigene Einteilung. Sensirion nennt nur 1 = üblich und 20 als
+      # Beispiel, ab wann ein Luftreiniger anspringen sollte.
+      - platform: template
+        name: "NOx Bewertung"
+        web_server: { sorting_group_id: web_luft }
+        id: nox_quality_text
+        icon: "mdi:smog"
+        update_interval: 30s
+        lambda: |-
+          const float nox = id(sgp41_nox).state;
+          if (isnan(nox)) return {"Keine Messdaten"};
+          if (nox < 2.0f) return {"Sehr gut"};
+          if (nox <= 20.0f) return {"Gut"};
+          if (nox < 100.0f) return {"Erhöht"};
+          if (nox < 300.0f) return {"Schlecht"};
+          return {"Sehr schlecht"};
+
+      # Zeigt, welche Quelle gerade wirklich gilt ("Ersatz" = externer Sensor
+      # fehlt, es gilt der SCD41).
+      - platform: template
+        name: "Klimaquelle aktiv"
+        web_server: { sorting_group_id: web_kalibrierung }
+        id: klimaquelle_aktiv
+        icon: "mdi:source-branch"
+        entity_category: diagnostic
+        update_interval: 30s
+        lambda: |-
+          auto text = [](bool extern_gewaehlt, bool extern_aktiv) -> std::string {
+            if (!extern_gewaehlt) return "intern";
+            return extern_aktiv ? "extern" : "intern (Ersatz)";
+          };
+          return "Temperatur " +
+                 text(id(temperaturquelle).active_index().value_or(0) == 1, id(temp_extern_aktiv)) +
+                 ", Feuchte " +
+                 text(id(feuchtequelle).active_index().value_or(0) == 1, id(feuchte_extern_aktiv));
+
+      - platform: template
+        name: "Kalibrierung Status"
+        web_server: { sorting_group_id: web_kalibrierung }
+        id: kalibrier_status
+        icon: "mdi:tune-variant"
+        entity_category: diagnostic
+        update_interval: never
+
+    globals:
+      - id: temp_extern_aktiv
+        type: bool
+        restore_value: false
+        initial_value: "false"
+      - id: feuchte_extern_aktiv
+        type: bool
+        restore_value: false
+        initial_value: "false"
+      # Zeitpunkt (millis) der letzten Eingabe, 0 = keine.
+      - id: referenz_temperatur_ms
+        type: uint32_t
+        restore_value: false
+        initial_value: "0"
+      - id: referenz_feuchte_ms
+        type: uint32_t
+        restore_value: false
+        initial_value: "0"
+      - id: led_leistung
+        type: float
+        restore_value: false
+        initial_value: "0.0f"
+      # Geglättete Ringleistung (0 = aus, 1 = eine Farbe voll an).
+      - id: led_waerme
+        type: float
+        restore_value: false
+        initial_value: "0.0f"
+
+    # Die Erwärmung folgt dem Ring mit rund 16 Minuten Verzögerung (gemessen).
+    interval:
+      - interval: 30s
+        then:
+          - lambda: |-
+              const auto &w = id(led_ring).current_values;
+              float leistung = 0.0f;
+              if (w.is_on()) {
+                const float h = w.get_brightness() * w.get_color_brightness();
+                // Gammakorrektur 2,8 wie beim Ring selbst.
+                leistung = powf(h * w.get_red(), 2.8f) + powf(h * w.get_green(), 2.8f) +
+                           powf(h * w.get_blue(), 2.8f);
+              }
+              id(led_leistung) = leistung;
+              id(led_waerme) += (leistung - id(led_waerme)) * 0.0308f;
+
+    number:
+      # Startwerte für das Gehäuse v4, gemessen am 26.12.2026.
+      - platform: template
+        name: "Korrektur Temperatur"
+        web_server: { sorting_group_id: web_kalibrierung }
+        id: korrektur_temperatur
+        icon: "mdi:thermometer-plus"
+        unit_of_measurement: "°C"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_value: -3.4
+        min_value: -15
+        max_value: 10
+        step: 0.1
+
+      # Zusätzlich bei voller Ringleistung, sonst anteilig.
+      - platform: template
+        name: "Korrektur Temperatur LED-Ring"
+        web_server: { sorting_group_id: web_kalibrierung }
+        id: korrektur_led
+        icon: "mdi:led-on"
+        unit_of_measurement: "°C"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_value: -5.3
+        min_value: -20
+        max_value: 0
+        step: 0.1
+
+      - platform: template
+        name: "Korrektur Luftfeuchtigkeit"
+        web_server: { sorting_group_id: web_kalibrierung }
+        id: korrektur_feuchte
+        icon: "mdi:water-plus"
+        unit_of_measurement: "%"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_value: 0
+        min_value: -20
+        max_value: 20
+        step: 0.1
+
+      # Referenz für die Kalibrierung ohne HA: Wert eines Thermometers direkt
+      # neben dem Gerät eintragen und innerhalb von 10 Minuten kalibrieren.
+      - platform: template
+        name: "Referenz Temperatur"
+        web_server: { sorting_group_id: web_kalibrierung }
+        id: referenz_temperatur
+        icon: "mdi:thermometer-check"
+        unit_of_measurement: "°C"
+        entity_category: config
+        optimistic: true
+        initial_value: 20
+        min_value: 0
+        max_value: 50
+        step: 0.1
+        set_action:
+          - lambda: 'id(referenz_temperatur_ms) = std::max<uint32_t>(millis(), 1);'
+
+      - platform: template
+        name: "Referenz Luftfeuchtigkeit"
+        web_server: { sorting_group_id: web_kalibrierung }
+        id: referenz_feuchte
+        icon: "mdi:water-check"
+        unit_of_measurement: "%"
+        entity_category: config
+        optimistic: true
+        initial_value: 50
+        min_value: 0
+        max_value: 100
+        step: 0.1
+        set_action:
+          - lambda: 'id(referenz_feuchte_ms) = std::max<uint32_t>(millis(), 1);'
+
+      # Gemessene Helligkeit mal Faktor, z. B. wenn die Haube Licht schluckt.
+      - platform: template
+        name: "Korrektur Helligkeit Faktor"
+        web_server: { sorting_group_id: web_kalibrierung }
+        id: helligkeit_faktor
+        icon: "mdi:brightness-percent"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_value: 1
+        min_value: 0.1
+        max_value: 20
+        step: 0.1
+
+    select:
+      - platform: template
+        name: "Temperaturquelle"
+        web_server: { sorting_group_id: web_kalibrierung }
+        id: temperaturquelle
+        icon: "mdi:thermometer-lines"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_option: "Intern (SCD41)"
+        options:
+          - "Intern (SCD41)"
+          - "Extern (HA-Sensor)"
+
+      # "Extern" zusammen mit externer Temperatur verwenden, sonst passt der
+      # Taupunkt nicht. "Intern" wird automatisch umgerechnet.
+      - platform: template
+        name: "Feuchtequelle"
+        web_server: { sorting_group_id: web_kalibrierung }
+        id: feuchtequelle
+        icon: "mdi:water-percent"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_option: "Intern (SCD41)"
+        options:
+          - "Intern (SCD41)"
+          - "Extern (HA-Sensor)"
+
+    switch:
+      # Aus = VOC nur als eigener Messwert, an = VOC kann die Luftnote senken.
+      - platform: template
+        name: "VOC in Luftnote"
+        web_server: { sorting_group_id: web_luft }
+        id: voc_in_luftnote
+        icon: "mdi:air-filter"
+        entity_category: config
+        optimistic: true
+        restore_mode: RESTORE_DEFAULT_OFF
+
+    button:
+      # Gleicht den SCD41 mit der Referenz ab: Handeingabe der letzten
+      # 10 Minuten, sonst externe Sensoren. Ring seit
+      # rund 1 Stunde aus: stellt "Korrektur Temperatur" ein. Ring seit rund
+      # 1 Stunde gleichmäßig an: stellt "Korrektur Temperatur LED-Ring" ein.
+      # Die Feuchte wird jedes Mal mit abgeglichen.
+      - platform: template
+        name: "Temperatur und Feuchte kalibrieren"
+        web_server: { sorting_group_id: web_kalibrierung }
+        id: klima_kalibrieren
+        icon: "mdi:thermometer-check"
+        entity_category: config
+        on_press:
+          - lambda: |-
+              auto melden = [](const std::string &text) {
+                ESP_LOGI("kalibrierung", "%s", text.c_str());
+                id(kalibrier_status).publish_state(text);
+              };
+              auto setzen = [](number::Number *ziel, float wert) {
+                auto call = ziel->make_call();
+                call.set_value(roundf(wert * 10.0f) / 10.0f);
+                call.perform();
+              };
+              const float t_roh = id(scd41_temperatur_roh).state;
+              const float f_roh = id(scd41_feuchte_roh).state;
+              // Handeingabe gilt 10 Minuten und nur für einen Abgleich.
+              auto frisch = [](uint32_t ms) { return ms != 0 && millis() - ms < 600000; };
+              const bool t_hand = frisch(id(referenz_temperatur_ms));
+              const bool f_hand = frisch(id(referenz_feuchte_ms));
+              const float t_ref = t_hand ? id(referenz_temperatur).state : id(ext_temperatur).state;
+              // Zu einer Temperatur von Hand passt keine externe Feuchte.
+              const float f_ref = f_hand ? id(referenz_feuchte).state
+                                         : (t_hand ? NAN : id(ext_feuchte).state);
+              const float waerme = id(led_waerme);
+
+              if (isnan(t_roh) || isnan(f_roh)) return melden("Abgebrochen: SCD41 ohne Daten");
+              if (isnan(t_ref)) return melden("Abgebrochen: Referenz Temperatur eintragen");
+              if (id(device_uptime).state < 3600.0f)
+                return melden("Abgebrochen: erst 1 Stunde nach dem Start");
+
+              std::string ergebnis;
+              if (id(led_leistung) < 0.01f && waerme < 0.03f) {
+                const float neu = t_ref - t_roh - id(korrektur_led).state * waerme;
+                if (neu < -15.0f || neu > 10.0f) return melden("Abgebrochen: Abweichung zu groß");
+                setzen(id(korrektur_temperatur), neu);
+                ergebnis = "Temperatur (Ring aus)";
+              } else if (id(led_leistung) >= 0.1f &&
+                         fabsf(id(led_leistung) - waerme) < 0.1f * id(led_leistung)) {
+                const float neu = (t_ref - t_roh - id(korrektur_temperatur).state) / waerme;
+                if (neu < -20.0f || neu > 0.0f) return melden("Abgebrochen: LED-Anteil unplausibel");
+                setzen(id(korrektur_led), neu);
+                ergebnis = "Temperatur (Ring an)";
+              } else {
+                return melden("Abgebrochen: Ring 1 Stunde aus oder gleichmäßig an lassen");
+              }
+
+              if (!isnan(f_ref)) {
+                const float f_raum = f_roh * expf(17.62f * t_roh / (243.12f + t_roh) -
+                                                  17.62f * t_ref / (243.12f + t_ref));
+                const float neu = f_ref - f_raum;
+                if (fabsf(neu) <= 20.0f) {
+                  setzen(id(korrektur_feuchte), neu);
+                  ergebnis += " und Feuchte";
+                } else {
+                  ergebnis += ", Feuchte weicht zu stark ab";
+                }
+              }
+              id(referenz_temperatur_ms) = 0;
+              id(referenz_feuchte_ms) = 0;
+              melden("Fertig: " + ergebnis + (t_hand ? ", Referenz von Hand" : ", externe Referenz"));
+
+      # Nur drücken, wenn der Sensery mindestens 5 Minuten an frischer
+      # Außenluft (ca. 420 ppm) lief, z. B. am offenen Fenster.
+      - platform: template
+        name: "SCD41 CO2-Kalibrierung 420 ppm"
+        web_server: { sorting_group_id: web_kalibrierung }
+        id: scd41_kalibrieren
+        icon: "mdi:tune-variant"
+        entity_category: config
+        on_press:
+          - if:
+              condition:
+                lambda: |-
+                  // Schutz vor versehentlichem Drücken im Raum (NAN = nein).
+                  return id(device_uptime).state > 300.0f && id(scd41_co2).state < 800.0f;
+              then:
+                - scd4x.perform_forced_calibration:
+                    id: scd41_sensor
+                    value: 420
+                - lambda: 'id(kalibrier_status).publish_state("CO2-Abgleich auf 420 ppm gestartet");'
+              else:
+                - lambda: 'id(kalibrier_status).publish_state("Abgebrochen: 5 min Frischluft und unter 800 ppm nötig");'
+
+  # ---------------------------------------------------------------------------
+  # Radar: HLK-LD2450
+  # ---------------------------------------------------------------------------
+  radar:
+    ld2450:
+      id: ld2450_radar
+      uart_id: uart_ld2450
+      # Merkt sich das letzte Datenpaket, damit ein stummes Radar auffällt.
+      on_data:
+        - lambda: "id(radar_zuletzt_ms) = millis();"
+
+    globals:
+      - id: radar_zuletzt_ms
+        type: uint32_t
+        restore_value: false
+        initial_value: "0"
+
+    sensor:
+      - platform: ld2450
+        ld2450_id: ld2450_radar
+
+        target_count:
+          name: "Erkannte Personen"
+          web_server: { sorting_group_id: web_praesenz }
+          id: ld2450_target_count
+          icon: "mdi:account-group"
+
+        moving_target_count:
+          name: "Bewegte Personen"
+          web_server: { sorting_group_id: web_praesenz }
+          id: ld2450_moving_target_count
+          icon: "mdi:account-switch"
+
+        still_target_count:
+          name: "Statische Personen"
+          web_server: { sorting_group_id: web_praesenz }
+          id: ld2450_still_target_count
+          icon: "mdi:human-greeting-proximity"
+
+        target_1:
+          x:
+            name: "Ziel 1 X"
+            web_server: { sorting_group_id: web_radar }
+            id: target_1_x
+            disabled_by_default: true
+          y:
+            name: "Ziel 1 Y"
+            web_server: { sorting_group_id: web_radar }
+            id: target_1_y
+            disabled_by_default: true
+          distance:
+            name: "Ziel 1 Entfernung"
+            web_server: { sorting_group_id: web_praesenz }
+            id: target_1_distance
+          angle:
+            name: "Ziel 1 Winkel"
+            web_server: { sorting_group_id: web_radar }
+            id: target_1_angle
+            disabled_by_default: true
+          speed:
+            name: "Ziel 1 Geschwindigkeit"
+            web_server: { sorting_group_id: web_radar }
+            id: target_1_speed
+            disabled_by_default: true
+          resolution:
+            name: "Ziel 1 Auflösung"
+            web_server: { sorting_group_id: web_radar }
+            id: target_1_resolution
+            entity_category: diagnostic
+            disabled_by_default: true
+
+        target_2:
+          x:
+            name: "Ziel 2 X"
+            web_server: { sorting_group_id: web_radar }
+            id: target_2_x
+            disabled_by_default: true
+          y:
+            name: "Ziel 2 Y"
+            web_server: { sorting_group_id: web_radar }
+            id: target_2_y
+            disabled_by_default: true
+          distance:
+            name: "Ziel 2 Entfernung"
+            web_server: { sorting_group_id: web_radar }
+            id: target_2_distance
+            disabled_by_default: true
+          angle:
+            name: "Ziel 2 Winkel"
+            web_server: { sorting_group_id: web_radar }
+            id: target_2_angle
+            disabled_by_default: true
+          speed:
+            name: "Ziel 2 Geschwindigkeit"
+            web_server: { sorting_group_id: web_radar }
+            id: target_2_speed
+            disabled_by_default: true
+          resolution:
+            name: "Ziel 2 Auflösung"
+            web_server: { sorting_group_id: web_radar }
+            id: target_2_resolution
+            entity_category: diagnostic
+            disabled_by_default: true
+
+        target_3:
+          x:
+            name: "Ziel 3 X"
+            web_server: { sorting_group_id: web_radar }
+            id: target_3_x
+            disabled_by_default: true
+          y:
+            name: "Ziel 3 Y"
+            web_server: { sorting_group_id: web_radar }
+            id: target_3_y
+            disabled_by_default: true
+          distance:
+            name: "Ziel 3 Entfernung"
+            web_server: { sorting_group_id: web_radar }
+            id: target_3_distance
+            disabled_by_default: true
+          angle:
+            name: "Ziel 3 Winkel"
+            web_server: { sorting_group_id: web_radar }
+            id: target_3_angle
+            disabled_by_default: true
+          speed:
+            name: "Ziel 3 Geschwindigkeit"
+            web_server: { sorting_group_id: web_radar }
+            id: target_3_speed
+            disabled_by_default: true
+          resolution:
+            name: "Ziel 3 Auflösung"
+            web_server: { sorting_group_id: web_radar }
+            id: target_3_resolution
+            entity_category: diagnostic
+            disabled_by_default: true
+
+        zone_1:
+          target_count:
+            name: "Zone 1 Personen"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_1_target_count
+            disabled_by_default: true
+          moving_target_count:
+            name: "Zone 1 Bewegte Personen"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_1_moving_target_count
+            disabled_by_default: true
+          still_target_count:
+            name: "Zone 1 Statische Personen"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_1_still_target_count
+            disabled_by_default: true
+
+        zone_2:
+          target_count:
+            name: "Zone 2 Personen"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_2_target_count
+            disabled_by_default: true
+          moving_target_count:
+            name: "Zone 2 Bewegte Personen"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_2_moving_target_count
+            disabled_by_default: true
+          still_target_count:
+            name: "Zone 2 Statische Personen"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_2_still_target_count
+            disabled_by_default: true
+
+        zone_3:
+          target_count:
+            name: "Zone 3 Personen"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_3_target_count
+            disabled_by_default: true
+          moving_target_count:
+            name: "Zone 3 Bewegte Personen"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_3_moving_target_count
+            disabled_by_default: true
+          still_target_count:
+            name: "Zone 3 Statische Personen"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_3_still_target_count
+            disabled_by_default: true
+
+    binary_sensor:
+      - platform: ld2450
+        ld2450_id: ld2450_radar
+
+        has_target:
+          name: "Präsenz"
+          web_server: { sorting_group_id: web_praesenz }
+          id: ld2450_presence
+          device_class: occupancy
+          filters:
+            - delayed_on: 1s
+            - delayed_off: 10s
+
+        has_moving_target:
+          name: "Bewegung"
+          web_server: { sorting_group_id: web_praesenz }
+          id: ld2450_motion
+          device_class: motion
+          filters:
+            - delayed_on: 1s
+            - delayed_off: 3s
+
+        has_still_target:
+          name: "Statische Präsenz"
+          web_server: { sorting_group_id: web_praesenz }
+          id: ld2450_still_presence
+          device_class: occupancy
+          filters:
+            - delayed_on: 2s
+            - delayed_off: 10s
+
+    text_sensor:
+      - platform: ld2450
+        ld2450_id: ld2450_radar
+        version:
+          name: "LD2450 Firmware"
+          web_server: { sorting_group_id: web_radar }
+          entity_category: diagnostic
+        mac_address:
+          name: "LD2450 Bluetooth MAC"
+          web_server: { sorting_group_id: web_radar }
+          entity_category: diagnostic
+        target_1:
+          direction:
+            name: "Ziel 1 Richtung"
+            web_server: { sorting_group_id: web_radar }
+            disabled_by_default: true
+        target_2:
+          direction:
+            name: "Ziel 2 Richtung"
+            web_server: { sorting_group_id: web_radar }
+            disabled_by_default: true
+        target_3:
+          direction:
+            name: "Ziel 3 Richtung"
+            web_server: { sorting_group_id: web_radar }
+            disabled_by_default: true
+
+    switch:
+      # Bluetooth des Radars bitte aus lassen (in HA ausgeschaltet).
+      - platform: ld2450
+        ld2450_id: ld2450_radar
+        bluetooth:
+          name: "LD2450 Bluetooth"
+          web_server: { sorting_group_id: web_radar }
+          entity_category: config
+        multi_target:
+          name: "LD2450 Mehrzielerkennung"
+          web_server: { sorting_group_id: web_radar }
+          entity_category: config
+
+    number:
+      - platform: ld2450
+        ld2450_id: ld2450_radar
+
+        presence_timeout:
+          name: "LD2450 Präsenz-Nachlaufzeit"
+          web_server: { sorting_group_id: web_radar }
+          entity_category: config
+
+        zone_1:
+          x1:
+            name: "Zone 1 X1"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_1_x1
+            disabled_by_default: true
+            entity_category: config
+          y1:
+            name: "Zone 1 Y1"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_1_y1
+            disabled_by_default: true
+            entity_category: config
+          x2:
+            name: "Zone 1 X2"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_1_x2
+            disabled_by_default: true
+            entity_category: config
+          y2:
+            name: "Zone 1 Y2"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_1_y2
+            disabled_by_default: true
+            entity_category: config
+
+        zone_2:
+          x1:
+            name: "Zone 2 X1"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_2_x1
+            disabled_by_default: true
+            entity_category: config
+          y1:
+            name: "Zone 2 Y1"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_2_y1
+            disabled_by_default: true
+            entity_category: config
+          x2:
+            name: "Zone 2 X2"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_2_x2
+            disabled_by_default: true
+            entity_category: config
+          y2:
+            name: "Zone 2 Y2"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_2_y2
+            disabled_by_default: true
+            entity_category: config
+
+        zone_3:
+          x1:
+            name: "Zone 3 X1"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_3_x1
+            disabled_by_default: true
+            entity_category: config
+          y1:
+            name: "Zone 3 Y1"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_3_y1
+            disabled_by_default: true
+            entity_category: config
+          x2:
+            name: "Zone 3 X2"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_3_x2
+            disabled_by_default: true
+            entity_category: config
+          y2:
+            name: "Zone 3 Y2"
+            web_server: { sorting_group_id: web_radar }
+            id: zone_3_y2
+            disabled_by_default: true
+            entity_category: config
+
+    select:
+      - platform: ld2450
+        ld2450_id: ld2450_radar
+
+        zone_type:
+          name: "LD2450 Zonenmodus"
+          web_server: { sorting_group_id: web_radar }
+          id: ld2450_zone_type
+          entity_category: config
+
+        baud_rate:
+          name: "LD2450 Baudrate"
+          web_server: { sorting_group_id: web_radar }
+          entity_category: config
+          disabled_by_default: true
+
+    button:
+      - platform: ld2450
+        ld2450_id: ld2450_radar
+        restart:
+          name: "LD2450 Neustart"
+          web_server: { sorting_group_id: web_radar }
+          entity_category: config
+        factory_reset:
+          name: "LD2450 Werkseinstellungen"
+          web_server: { sorting_group_id: web_radar }
+          entity_category: config
+          disabled_by_default: true
+
+  # ---------------------------------------------------------------------------
+  # LED-Ampel mit Nachtmodus
+  # ---------------------------------------------------------------------------
+  led:
+    # Uhrzeit aus HA oder aus dem Internet (NTP), damit der Nachtmodus nur
+    # nachts greift. Beide stellen dieselbe Uhr, eine Quelle reicht.
+    time:
+      - platform: sntp
+        id: ntp_zeit
+        timezone: ${zeitzone}
+      - platform: homeassistant
+        id: ha_zeit
+        timezone: ${zeitzone}
+
+    light:
+      - platform: esp32_rmt_led_strip
+        name: "LED Ring"
+        web_server: { sorting_group_id: web_ampel }
+        id: led_ring
+        pin: GPIO7
+        num_leds: 8
+        chipset: WS2812
+        channel_colors: GRB
+        restore_mode: ALWAYS_OFF
+        default_transition_length: 750ms
+
+        effects:
+          - pulse:
+              name: "Pulsieren"
+              transition_length: 1s
+              update_interval: 2s
+          - random:
+              name: "Zufällig"
+          - addressable_rainbow:
+              name: "Regenbogen"
+              speed: 10
+              width: 50
+          - addressable_color_wipe:
+              name: "Farbwechsel"
+
+    globals:
+      - id: nacht_aktiv
+        type: bool
+        restore_value: false
+        initial_value: "false"
+      # Zeitpunkt (millis), zu dem zuletzt jemand anwesend war.
+      - id: zuletzt_anwesend_ms
+        type: uint32_t
+        restore_value: false
+        initial_value: "0"
+
+    sensor:
+      # Externer Präsenzmelder (Aktion "externe_werte"): 1 = an, 0 = aus.
+      - platform: template
+        id: ext_praesenz
+        internal: true
+        update_interval: never
+        filters:
+          - timeout: 5min
+
+    binary_sensor:
+      # Ergebnis aus "LED Präsenzquelle". Fehlt der externe
+      # Präsenzwert, zählt er als "nicht anwesend".
+      - platform: template
+        name: "Anwesenheit"
+        web_server: { sorting_group_id: web_praesenz }
+        id: anwesenheit
+        device_class: occupancy
+        lambda: |-
+          const bool intern = id(ld2450_presence).state;
+          const bool extern_an = id(ext_praesenz).state > 0.5f;  // NAN = nein
+          switch (id(led_praesenz_quelle).active_index().value_or(0)) {
+            case 0: return intern;
+            case 1: return extern_an;
+            default: return intern || extern_an;
+          }
+        on_state:
+          - script.execute: led_status_aktualisieren
+
+    select:
+      # Quelle für "Anwesenheit". Die Ampel nutzt sie nur, wenn
+      # "LED Präsenzkopplung" an ist.
+      - platform: template
+        name: "LED Präsenzquelle"
+        web_server: { sorting_group_id: web_ampel }
+        id: led_praesenz_quelle
+        icon: "mdi:account-eye"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_option: "Intern (Radar)"
+        options:
+          - "Intern (Radar)"
+          - "Extern (HA-Präsenzmelder)"
+          - "Intern oder Extern"
+
+    switch:
+      - platform: template
+        name: "LED Automatik"
+        web_server: { sorting_group_id: web_ampel }
+        id: led_automatik
+        icon: "mdi:traffic-light"
+        optimistic: true
+        restore_mode: RESTORE_DEFAULT_ON
+        turn_on_action:
+          - script.execute: led_status_aktualisieren
+        turn_off_action:
+          - logger.log:
+              level: INFO
+              format: "LED-Automatik deaktiviert; manuelle Steuerung freigegeben."
+
+      # Präsenzkopplung: an = Ampel nur, wenn jemand im Raum ist (plus
+      # Nachlaufzeit); aus = Ampel unabhängig von Präsenz.
+      - platform: template
+        name: "LED Präsenzkopplung"
+        web_server: { sorting_group_id: web_ampel }
+        id: led_praesenzkopplung
+        icon: "mdi:account-arrow-right"
+        optimistic: true
+        restore_mode: RESTORE_DEFAULT_ON
+        entity_category: config
+        turn_on_action:
+          - script.execute: led_status_aktualisieren
+        turn_off_action:
+          - script.execute: led_status_aktualisieren
+
+      # Nachtmodus: Ist es im Nachtfenster ("LED Nacht ab" bis "LED Nacht
+      # bis") dunkel, bleibt die Ampel aus. Nur bei sehr schlechter Luft
+      # (AQI unter 30) leuchtet sie ganz schwach rot. Tagsüber geht sie
+      # auch in einem dunklen Zimmer nicht aus.
+      - platform: template
+        name: "LED Nachtmodus"
+        web_server: { sorting_group_id: web_ampel }
+        id: led_nachtmodus
+        icon: "mdi:weather-night"
+        optimistic: true
+        restore_mode: RESTORE_DEFAULT_ON
+        entity_category: config
+        turn_on_action:
+          - script.execute: led_status_aktualisieren
+        turn_off_action:
+          - script.execute: led_status_aktualisieren
+
+      # Kurzes Blinken über der Ampel bei Fehlern (siehe led_signal).
+      - platform: template
+        name: "LED Fehlersignale"
+        web_server: { sorting_group_id: web_ampel }
+        id: led_fehlersignale
+        icon: "mdi:alarm-light-outline"
+        entity_category: config
+        optimistic: true
+        restore_mode: RESTORE_DEFAULT_ON
+
+    number:
+      # Helligkeit der Ampel außerhalb des Nachtfensters.
+      - platform: template
+        name: "LED Helligkeit Tag"
+        web_server: { sorting_group_id: web_ampel }
+        id: led_helligkeit_tag
+        icon: "mdi:brightness-7"
+        unit_of_measurement: "%"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_value: 90
+        min_value: 5
+        max_value: 100
+        step: 5
+        on_value:
+          - script.execute: led_status_aktualisieren
+
+      # Helligkeit im Nachtfenster, solange das Zimmer noch beleuchtet ist.
+      # Niedrig lassen: Der Ring strahlt auf den BH1750 zurück und könnte
+      # sonst verhindern, dass der Nachtmodus die Dunkelheit erkennt.
+      - platform: template
+        name: "LED Helligkeit Nacht"
+        web_server: { sorting_group_id: web_ampel }
+        id: led_helligkeit_nacht
+        icon: "mdi:brightness-5"
+        unit_of_measurement: "%"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_value: 25
+        min_value: 5
+        max_value: 100
+        step: 5
+        on_value:
+          - script.execute: led_status_aktualisieren
+
+      # Nachtfenster in vollen Stunden, darf über Mitternacht gehen.
+      # Gleiche Werte = kein Nachtfenster.
+      - platform: template
+        name: "LED Nacht ab"
+        web_server: { sorting_group_id: web_ampel }
+        id: led_nacht_ab
+        icon: "mdi:clock-start"
+        unit_of_measurement: "h"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_value: 22
+        min_value: 0
+        max_value: 23
+        step: 1
+        on_value:
+          - script.execute: led_status_aktualisieren
+
+      - platform: template
+        name: "LED Nacht bis"
+        web_server: { sorting_group_id: web_ampel }
+        id: led_nacht_bis
+        icon: "mdi:clock-end"
+        unit_of_measurement: "h"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_value: 7
+        min_value: 0
+        max_value: 23
+        step: 1
+        on_value:
+          - script.execute: led_status_aktualisieren
+
+      - platform: template
+        name: "LED Nachtmodus Schwelle"
+        web_server: { sorting_group_id: web_ampel }
+        id: led_nacht_schwelle
+        icon: "mdi:brightness-4"
+        unit_of_measurement: "lx"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_value: 5
+        min_value: 0
+        max_value: 100
+        step: 1
+
+      # So lange bleibt die Ampel nach dem Verlassen des Raums noch an.
+      - platform: template
+        name: "LED Präsenz-Nachlaufzeit"
+        web_server: { sorting_group_id: web_ampel }
+        id: led_praesenz_nachlauf
+        icon: "mdi:timer-sand"
+        unit_of_measurement: "min"
+        entity_category: config
+        optimistic: true
+        restore_value: true
+        initial_value: 2
+        min_value: 0
+        max_value: 60
+        step: 1
+
+    script:
+      - id: led_status_aktualisieren
+        mode: restart
+        then:
+          - lambda: |-
+              if (!id(led_automatik).state) {
+                return;
+              }
+
+              const float score = id(room_air_quality_index).state;
+
+              // Direkt nach dem Start noch keine Messdaten: Ring aus lassen,
+              // statt Blau (= Fehler) zu zeigen.
+              if (isnan(score) && millis() < 180000) return;
+
+              const float lux = id(bh1750_lux).state;
+              const float schwelle = id(led_nacht_schwelle).state;
+
+              // Nachtfenster nach Uhrzeit. Ohne gültige Uhrzeit (seit dem
+              // Start weder HA noch Internet) entscheidet nur die Helligkeit.
+              const auto zeit = id(ha_zeit).now();
+              const float ab = id(led_nacht_ab).state;
+              const float bis = id(led_nacht_bis).state;
+              bool nachtfenster = true;
+              if (zeit.is_valid() && !isnan(ab) && !isnan(bis)) {
+                const int h = zeit.hour;
+                const int von_h = (int) ab;
+                const int bis_h = (int) bis;
+                nachtfenster = von_h <= bis_h ? (h >= von_h && h < bis_h)
+                                              : (h >= von_h || h < bis_h);
+              }
+
+              // Nacht mit Hysterese: an unter der Schwelle, aus erst
+              // deutlich darüber, damit es nicht flackert.
+              if (!id(led_nachtmodus).state || !nachtfenster) {
+                id(nacht_aktiv) = false;
+              } else if (isnan(lux)) {
+                // Lichtsensor ohne Daten: letzten Zustand behalten.
+              } else if (lux < schwelle) {
+                id(nacht_aktiv) = true;
+              } else if (lux > schwelle * 2.0f + 2.0f) {
+                id(nacht_aktiv) = false;
+              }
+
+              if (id(nacht_aktiv)) {
+                if (!isnan(score) && score < 30.0f) {
+                  auto warn = id(led_ring).turn_on();
+                  warn.set_effect("None");
+                  warn.set_transition_length(750);
+                  warn.set_brightness(0.05f);
+                  warn.set_rgb(1.0f, 0.0f, 0.0f);
+                  warn.perform();
+                } else {
+                  auto aus = id(led_ring).turn_off();
+                  aus.set_transition_length(750);
+                  aus.perform();
+                }
+                return;
+              }
+
+              // Präsenz: Ist niemand (mehr) im Raum, bleibt die Ampel aus.
+              if (id(led_praesenzkopplung).state) {
+                const bool anwesend = id(anwesenheit).state;
+
+                const uint32_t jetzt = millis();
+                if (anwesend) {
+                  id(zuletzt_anwesend_ms) = jetzt;
+                } else {
+                  const uint32_t nachlauf_ms =
+                    (uint32_t) (id(led_praesenz_nachlauf).state * 60000.0f);
+                  if (jetzt - id(zuletzt_anwesend_ms) >= nachlauf_ms) {
+                    auto aus = id(led_ring).turn_off();
+                    aus.set_transition_length(750);
+                    aus.perform();
+                    return;
+                  }
+                }
+              }
+
+              const bool gedimmt = zeit.is_valid() && nachtfenster;
+              float helligkeit = gedimmt ? id(led_helligkeit_nacht).state
+                                         : id(led_helligkeit_tag).state;
+              if (isnan(helligkeit)) helligkeit = gedimmt ? 25.0f : 90.0f;
+
+              auto call = id(led_ring).turn_on();
+              call.set_effect("None");
+              call.set_transition_length(750);
+              call.set_brightness(helligkeit / 100.0f);
+
+              if (isnan(score)) {
+                call.set_rgb(0.0f, 0.15f, 1.0f);
+              } else if (score >= 85.0f) {
+                call.set_rgb(0.0f, 1.0f, 0.0f);
+              } else if (score >= 70.0f) {
+                call.set_rgb(0.45f, 1.0f, 0.0f);
+              } else if (score >= 50.0f) {
+                call.set_rgb(1.0f, 0.65f, 0.0f);
+              } else if (score >= 30.0f) {
+                call.set_rgb(1.0f, 0.18f, 0.0f);
+              } else {
+                call.set_rgb(1.0f, 0.0f, 0.0f);
+              }
+
+              call.perform();
+
+      # Blinkt kurz und kehrt zur Ampelfarbe zurück. HA bekommt davon nichts
+      # mit, damit der Verlauf des Rings sauber bleibt.
+      - id: led_signal
+        mode: single
+        parameters:
+          anzahl: int
+          rot: float
+          gruen: float
+          blau: float
+        then:
+          - repeat:
+              count: !lambda "return anzahl;"
+              then:
+                - lambda: |-
+                    auto aus = id(led_ring).turn_off();
+                    aus.set_transition_length(0);
+                    aus.set_publish(false);
+                    aus.set_save(false);
+                    aus.perform();
+                - delay: 250ms
+                - lambda: |-
+                    auto an = id(led_ring).turn_on();
+                    an.set_transition_length(0);
+                    an.set_rgb(rot, gruen, blau);
+                    an.set_publish(false);
+                    an.set_save(false);
+                    an.perform();
+                - delay: 350ms
+          - script.execute: led_status_aktualisieren
+
+    # Einziger Takt für die Ampel (AQI und Helligkeit kommen alle 30 s).
+    interval:
+      - interval: 30s
+        then:
+          - script.execute: led_status_aktualisieren
+          # Abstand zur Messung der Ringleistung (gleicher Takt).
+          - delay: 8s
+          - lambda: |-
+              // Nur zeigen, wenn die Ampel gerade leuchtet: nicht nachts, nicht
+              // bei leerem Raum, nicht bei manueller Steuerung.
+              if (!id(led_fehlersignale).state || !id(led_automatik).state ||
+                  id(nacht_aktiv) || !id(led_ring).remote_values.is_on()) {
+                return;
+              }
+              if (id(sensor_stoerung).state) {
+                id(led_signal).execute(4, 0.7f, 0.0f, 1.0f);   // violett: Sensor
+              } else if (!wifi::global_wifi_component->has_sta()) {
+                id(led_signal).execute(3, 1.0f, 1.0f, 1.0f);   // weiß: Einrichtung
+              } else if (millis() - id(wlan_zuletzt_ms) > 120000) {
+                id(led_signal).execute(2, 0.0f, 0.15f, 1.0f);  // blau: kein WLAN
+              }
+
+  # ---------------------------------------------------------------------------
+  # Bluetooth-Proxy: reicht Bluetooth-Geräte in der Nähe (z. B. SwitchBot) an
+  # Home Assistant weiter, auch zum Schalten. Ab Werk aus. Ausgeschaltet läuft
+  # der Bluetooth-Teil gar nicht und gibt Funk und Arbeitsspeicher frei.
+  # ---------------------------------------------------------------------------
+  bluetooth:
+    esp32_ble:
+      # Passend zu den zwei Verbindungen des Proxys, spart Speicher.
+      max_connections: 2
+
+    esp32_ble_tracker:
+
+    bluetooth_proxy:
+      active: true
+      # Zwei Verbindungen gleichzeitig, spart Speicher. Ein SwitchBot belegt
+      # seine nur kurz beim Schalten.
+      connection_slots: 2
+
+    switch:
+      - platform: ble
+        type: enabled
+        name: "Bluetooth-Proxy"
+        web_server: { sorting_group_id: web_diagnose }
+        restore_mode: RESTORE_DEFAULT_OFF
+        # WLAN und Bluetooth teilen sich ein Funkmodul. Mit Bluetooth braucht das
+        # WLAN den Stromsparmodus, ohne läuft es stabiler mit voller Leistung.
+        on_turn_on:
+          - lambda: |-
+              wifi::global_wifi_component->set_power_save_mode(wifi::WIFI_POWER_SAVE_LIGHT);
+              esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+        on_turn_off:
+          - lambda: |-
+              wifi::global_wifi_component->set_power_save_mode(wifi::WIFI_POWER_SAVE_NONE);
+              esp_wifi_set_ps(WIFI_PS_NONE);
+
+    sensor:
+      - platform: template
+        name: "Freier Arbeitsspeicher"
+        web_server: { sorting_group_id: web_diagnose }
+        id: freier_speicher
+        icon: "mdi:memory"
+        unit_of_measurement: "kB"
+        accuracy_decimals: 0
+        state_class: measurement
+        entity_category: diagnostic
+        update_interval: 60s
+        lambda: 'return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024.0f;'
+
+  # ---------------------------------------------------------------------------
+  # Diagnose: WLAN, Laufzeit, Version, Sensor-Störung
+  # ---------------------------------------------------------------------------
+  diagnose:
+    globals:
+      # Zeitpunkt (millis), zu dem zuletzt WLAN da war.
+      - id: wlan_zuletzt_ms
+        type: uint32_t
+        restore_value: false
+        initial_value: "0"
+
+    interval:
+      - interval: 5s
+        then:
+          - lambda: |-
+              if (wifi::global_wifi_component->is_connected()) id(wlan_zuletzt_ms) = millis();
+
+    sensor:
+      - platform: wifi_signal
+        name: "WLAN Signal"
+        web_server: { sorting_group_id: web_diagnose }
+        id: wifi_signal_db
+        update_interval: 60s
+        entity_category: diagnostic
+
+      - platform: uptime
+        name: "Laufzeit"
+        web_server: { sorting_group_id: web_diagnose }
+        id: device_uptime
+        update_interval: 60s
+        entity_category: diagnostic
+
+    binary_sensor:
+      # An, sobald "Sensor-Status" etwas anderes als OK meldet.
+      - platform: template
+        name: "Sensor-Störung"
+        web_server: { sorting_group_id: web_diagnose }
+        id: sensor_stoerung
+        device_class: problem
+        entity_category: diagnostic
+        icon: "mdi:alert-circle-outline"
+        lambda: |-
+          return id(sensor_status).has_state() && id(sensor_status).state != "OK";
+
+    text_sensor:
+      - platform: template
+        name: "Sensor-Status"
+        web_server: { sorting_group_id: web_diagnose }
+        id: sensor_status
+        icon: "mdi:clipboard-pulse-outline"
+        entity_category: diagnostic
+        update_interval: 30s
+        lambda: |-
+          // "ohne Daten": seit 5 Minuten kein neuer Wert (Radar: 1 Minute).
+          std::string fehler;
+          const bool bereit = id(device_uptime).state > 300.0f;
+          auto pruefen = [&](const char *name, bool ausgefallen, bool stumm) {
+            if (ausgefallen) fehler += std::string(name) + " ausgefallen, ";
+            else if (bereit && stumm) fehler += std::string(name) + " ohne Daten, ";
+          };
+          pruefen("CO2-Sensor SCD41", id(scd41_sensor).is_failed(), isnan(id(scd41_co2).state));
+          pruefen("Lichtsensor BH1750", id(bh1750_lux).is_failed(), isnan(id(bh1750_lux).state));
+          pruefen("Radar LD2450", id(ld2450_radar).is_failed(),
+                  millis() - id(radar_zuletzt_ms) > 60000);
+          pruefen("VOC-Sensor SGP41", id(sgp40_sensor).is_failed(), isnan(id(sgp40_voc).state));
+          if (fehler.empty()) return {"OK"};
+          return fehler.substr(0, fehler.size() - 2);
+
+      # Klartext für die Weboberfläche: was gerade nicht stimmt und was hilft.
+      - platform: template
+        name: "Gerätestatus"
+        web_server: { sorting_group_id: web_diagnose }
+        id: geraetestatus
+        icon: "mdi:information-outline"
+        entity_category: diagnostic
+        update_interval: 10s
+        lambda: |-
+          std::string text;
+          auto dazu = [&](const std::string &meldung) {
+            if (!text.empty()) text += "; ";
+            text += meldung;
+          };
+          if (id(sensor_stoerung).state)
+            dazu(id(sensor_status).state + ": Verkabelung prüfen, dann neu starten");
+          if (!wifi::global_wifi_component->has_sta()) {
+            dazu("Einrichtung nötig: mit Hotspot \"${hotspot_name}\" verbinden");
+          } else if (millis() - id(wlan_zuletzt_ms) > 120000) {
+            dazu("Kein WLAN: Router prüfen oder über Hotspot \"${hotspot_name}\" neu einrichten");
+          }
+          if (id(device_uptime).state > 300.0f) {
+            const bool t_fehlt = id(temperaturquelle).active_index().value_or(0) == 1 &&
+                                 !id(temp_extern_aktiv);
+            const bool f_fehlt = id(feuchtequelle).active_index().value_or(0) == 1 &&
+                                 !id(feuchte_extern_aktiv);
+            if (t_fehlt || f_fehlt) dazu("Externe Sensoren fehlen, eigene Werte gelten");
+          } else if (isnan(id(scd41_co2).state)) {
+            dazu("Startet, erste Messwerte nach etwa 2 Minuten");
+          }
+          if (id(freier_speicher).state < 25.0f)
+            dazu("Arbeitsspeicher knapp: Bluetooth-Proxy ausschalten");
+          if (id(web_passwort_eigen).empty()) dazu("Werkspasswort der Weboberfläche ändern");
+          if (text.empty()) return {"OK"};
+          return text;
+
+      - platform: version
+        name: "ESPHome Version"
+        web_server: { sorting_group_id: web_diagnose }
+        hide_timestamp: true
+        entity_category: diagnostic
+
+      - platform: wifi_info
+        ip_address:
+          name: "IP-Adresse"
+          web_server: { sorting_group_id: web_diagnose }
+          entity_category: diagnostic
+        ssid:
+          name: "WLAN"
+          web_server: { sorting_group_id: web_diagnose }
+          entity_category: diagnostic

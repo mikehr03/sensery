@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml
+      - run: python tests/check_repo.py
+
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install esphome==2026.12.2
+      - name: Platzhalter für die Secrets
+        run: |
+          cp tests/secrets.yaml.ci firmware/secrets.yaml
+          echo "sensery_api_key: \"$(openssl rand -base64 32)\"" >> firmware/secrets.yaml
+      - run: esphome config firmware/sensery.yaml > /dev/null
+      - run: esphome compile firmware/sensery.yaml
+
+  # Fertige Firmware, Druckdateien und Web-Flasher wie bei einem Release.
+  release-dateien:
+    uses: ./.github/workflows/build.yml
+    with:
+      version: 0.0.0

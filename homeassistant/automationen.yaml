@@ -1,0 +1,131 @@
+# Sensery: Beispiel-Automationen für Home Assistant
+#
+# Einfügen: Einstellungen > Automationen > Neue Automation > ⋮ > In YAML bearbeiten,
+# jeweils EINEN Block (ab "alias:") hineinkopieren und speichern.
+#
+# Vorher ersetzen:
+#   notify.mein_handy              dein Benachrichtigungsziel
+#   binary_sensor.fenster_kontakt  dein Fensterkontakt (on = offen)
+#   sensor.sensery_...             die Entitäten deines Geräts. Home Assistant bildet
+#                                  sie aus dem Gerätenamen, sie können bei dir also
+#                                  anders heißen.
+
+# ---------------------------------------------------------------------------
+# 1) Lüftungshinweis: CO2 10 min über 1000 ppm, Fenster zu, nicht nachts.
+#    Entwarnung, sobald nach dem Lüften wieder unter 600 ppm.
+# ---------------------------------------------------------------------------
+alias: "Sensery: Lüften"
+description: >-
+  CO2 10 min ≥ 1000 ppm und Fenster zu → Push „Bitte lüften“ (08–22:30 Uhr,
+  erneut erst, wenn der Wert zwischendurch unter 1000 ppm war). Fenster offen und CO2 < 600 ppm → Push „Fenster kann zu“.
+mode: single
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.sensery_co2
+    above: 999
+    for: "00:10:00"
+    id: hoch
+  - trigger: numeric_state
+    entity_id: sensor.sensery_co2
+    below: 600
+    for: "00:02:00"
+    id: gut
+conditions:
+  - condition: time
+    after: "08:00:00"
+    before: "22:30:00"
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: hoch
+          - condition: state
+            entity_id: binary_sensor.fenster_kontakt
+            state: "off"
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: notify.mein_handy
+            data:
+              title: "Sensery: Bitte lüften"
+              message: >-
+                CO2 liegt bei {{ states('sensor.sensery_co2') | int }} ppm.
+      - conditions:
+          - condition: trigger
+            id: gut
+          - condition: state
+            entity_id: binary_sensor.fenster_kontakt
+            state: "on"
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: notify.mein_handy
+            data:
+              title: "Sensery: Fenster kann zu"
+              message: >-
+                CO2 ist wieder bei {{ states('sensor.sensery_co2') | int }} ppm.
+
+---
+# ---------------------------------------------------------------------------
+# 2) Feuchte / Schimmel: 30 min über 65 % → Hinweis.
+# ---------------------------------------------------------------------------
+alias: "Sensery: Feuchte hoch"
+description: >-
+  Luftfeuchtigkeit 30 min ≥ 65 % → Push mit Feuchte und Taupunkt
+  (Schimmelgefahr). Erneut erst nach Absinken unter 65 %. Nicht zwischen 22:30 und 08:00.
+mode: single
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.sensery_raumfeuchte
+    above: 64.9
+    for: "00:30:00"
+conditions:
+  - condition: time
+    after: "08:00:00"
+    before: "22:30:00"
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.mein_handy
+    data:
+      title: "Sensery: Luft zu feucht"
+      message: >-
+        {{ states('sensor.sensery_raumfeuchte') | round(0) }} %
+        Feuchte, Taupunkt {{ states('sensor.sensery_taupunkt') }} °C.
+        Lüften oder Heizung prüfen.
+
+---
+# ---------------------------------------------------------------------------
+# 3) Überwachung: Sensery 10 min offline oder Sensor-Störung 10 min an.
+# ---------------------------------------------------------------------------
+alias: "Sensery: Ausfall"
+description: >-
+  Sensery 10 min nicht erreichbar oder „Sensor-Störung“ 10 min an → Push
+  mit Sensor-Status. Meldung, wenn wieder alles ok ist.
+mode: single
+triggers:
+  - trigger: state
+    entity_id: sensor.sensery_laufzeit
+    to: unavailable
+    for: "00:10:00"
+    id: offline
+  - trigger: state
+    entity_id: binary_sensor.sensery_sensor_storung
+    to: "on"
+    for: "00:10:00"
+    id: stoerung
+  - trigger: state
+    entity_id: binary_sensor.sensery_sensor_storung
+    from: "on"
+    to: "off"
+    id: ok
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.mein_handy
+    data:
+      title: "Sensery"
+      message: >-
+        {% if trigger.id == 'offline' %}Seit 10 Minuten nicht erreichbar.
+        {% elif trigger.id == 'stoerung' %}Sensor-Störung: {{ states('sensor.sensery_sensor_status') }}
+        {% else %}Alle Sensoren wieder ok.{% endif %}

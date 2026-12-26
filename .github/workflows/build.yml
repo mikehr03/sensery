@@ -37,9 +37,12 @@ jobs:
           bin=$(find firmware/.esphome/build -name firmware.factory.bin -print -quit)
           test -n "$bin"
           python3 tests/check_firmware.py "$bin" "$KEY"
+          python3 tests/check_lizenzen.py firmware/.esphome/build/sensery
           cp "$bin" "dateien/sensery-$VERSION.factory.bin"
           (cd gehaeuse && zip -r "../dateien/sensery-enclosure-$VERSION.zip" .)
-          zip -j "dateien/sensery-esphome-$VERSION.zip" firmware/sensery.yaml firmware/secrets.yaml.example LICENSE
+          zip -j "dateien/sensery-esphome-$VERSION.zip" firmware/sensery.yaml firmware/secrets.yaml.example LICENSE THIRD-PARTY-NOTICES.md
+          # Gehört zur .bin-Datei
+          zip -r "dateien/sensery-licenses-$VERSION.zip" LICENSE THIRD-PARTY-NOTICES.md licenses
           (cd dateien && sha256sum ./*.bin ./*.zip | sed 's# \./# #' > SHA256SUMS)
           ls -l dateien
           cat dateien/SHA256SUMS

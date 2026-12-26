@@ -2,6 +2,10 @@
 
 All notable changes to Sensery.
 
+## Unreleased
+
+- **Third-party notices** with all components of the ready-made firmware, their licenses and where to get the source. The ready-made firmware as a whole is licensed under the GPL-3.0 because it contains ESPHome. Sensery's own source stays MIT.
+
 ## 1.0.0 – First public version
 
 - **Firmware** for the ESP32-C3 with ESPHome: CO₂, VOC, NOx, temperature, humidity, brightness and presence radar, with an air quality score from 0 to 100.

@@ -11,6 +11,9 @@ Einschmelzmuttern.
 | `Sensery-Leuchthaube.stl` | Leuchtende Haube, Wände und Decke 1,2 mm |
 | `Sensery-Zusammenbau-Vorschau.stl` | Alle Teile in Einbaulage, nur zum Ansehen, nicht drucken |
 
+Lichtblende und Unterteil mit Schriftzug sind am Modell geprüft, aber in dieser Fassung
+noch nicht gedruckt.
+
 ## Drucken
 
 - **Leuchthaube:** mit weißem Filament und kopfüber (Decke auf dem Druckbett),

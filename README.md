@@ -134,6 +134,10 @@ Built and tested with ESPHome 2026.12.2. External sensors and renaming a device:
 
 ## ⚠️ Good to know
 
+- **New in 1.0.0 and not yet proven on real hardware:** the ready-made firmware from the web flasher, the
+  guided setup in the hotspot, the light baffle and the current version of the bottom part. The
+  sensors, the score, the light and the web interface have been running on a real device. Please report
+  problems in the [issues](https://github.com/mikehr03/sensery/issues).
 - The factory web password and the hotspot password are public, they are in this repository. Set your
   own web password during setup, and change `hotspot_passwort` if you want more protection. The web
   interface uses plain HTTP, so keep it on your internal network.
@@ -212,6 +216,11 @@ Prüfung.*
   übersprungen hat, findet es als `web_werkspasswort` in `firmware/sensery.yaml`.
 - **Ohne WLAN:** In der Einrichtung auswählen, die Weboberfläche läuft dann im Hotspot.
 - Wer `geraetename`, `hotspot_name` oder `hotspot_passwort` ändert, nimmt die eigenen Werte.
+
+**Neu in 1.0.0 und noch nicht am echten Gerät erprobt:** die fertige Firmware aus dem Web-Flasher, die
+geführte Einrichtung im Hotspot, die Lichtblende und das aktuelle Unterteil. Sensoren, Luftnote, Ampel
+und Weboberfläche laufen bereits auf einem echten Gerät. Probleme bitte als
+[Issue](https://github.com/mikehr03/sensery/issues) melden.
 
 Die Luftnote ist kein offizieller Index, und Sensery ersetzt keinen Rauch- oder CO-Melder. Alle Details
 stehen in [Funktionen und Logik](docs/funktionen.md).

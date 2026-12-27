@@ -149,8 +149,11 @@ Built and tested with ESPHome 2026.12.2. External sensors and renaming a device:
 
 - **Enclosure** (everything in `gehaeuse/`): [CC BY-NC-SA 4.0](gehaeuse/LICENSE). Remixes are welcome
   if you credit Mike Ehrenberg and share them under the same license. Selling is not allowed.
-- **Everything else**: [MIT](LICENSE). The icons in the web interface are Material Design Icons
-  (Apache 2.0).
+- **Everything else in this repository**: [MIT](LICENSE), except for the parts listed in the
+  [third-party notices](THIRD-PARTY-NOTICES.md), such as the icons in the web interface.
+- **Ready-made firmware** (`.bin` in the release and in the web flasher): contains the ESPHome runtime
+  and is therefore distributed under the [GPL-3.0](licenses/ESPHome.txt) as a whole. Source and
+  components: [third-party notices](THIRD-PARTY-NOTICES.md).
 
 ---
 
@@ -217,8 +220,10 @@ Die Luftnote ist kein offizieller Index, und Sensery ersetzt keinen Rauch- oder 
 stehen in [Funktionen und Logik](docs/funktionen.md).
 
 **Lizenz:** Das Gehäuse steht unter [CC BY-NC-SA 4.0](gehaeuse/LICENSE): Remixe sind erlaubt, wenn Mike
-Ehrenberg genannt wird und sie unter derselben Lizenz stehen, Verkauf nicht. Alles andere steht unter
-[MIT](LICENSE), die Symbole der Weboberfläche sind Material Design Icons (Apache 2.0).
+Ehrenberg genannt wird und sie unter derselben Lizenz stehen, Verkauf nicht. Der übrige Inhalt steht
+unter [MIT](LICENSE). Die fertigen `.bin`-Dateien enthalten ESPHome und stehen als Ganzes unter
+[GPL-3.0](licenses/ESPHome.txt). Quellcode und fremde Bestandteile, auch die Symbole der Weboberfläche:
+[Hinweise](THIRD-PARTY-NOTICES.md).
 
 ---
 

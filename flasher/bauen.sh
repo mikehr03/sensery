@@ -15,6 +15,9 @@ trap 'rm -rf "$temp"' EXIT
 (cd "$temp" && npm pack --silent "esp-web-tools@$tools" > /dev/null && tar xzf ./*.tgz)
 cp -r "$temp/package/dist/web/." "$temp/package/LICENSE" "$ziel/esp-web-tools/"
 
+# Lizenzen der Firmware und des Web-Flashers mit ausliefern
+cp -r "$wurzel/LICENSE" "$wurzel/THIRD-PARTY-NOTICES.md" "$wurzel/licenses" "$ziel/"
+
 # Ohne Improv: Das WLAN wird danach im Hotspot eingerichtet.
 cat > "$ziel/manifest.json" <<JSON
 {
